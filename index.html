@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="vendor/fontawesome/css/solid.min.css">
   <link rel="stylesheet" href="vendor/fontawesome/css/regular.min.css">
   
-  <link rel="stylesheet" href="css/styles.css?v=20261108j">
+  <link rel="stylesheet" href="css/styles.css?v=20261123l">
 </head>
 <body>
 
@@ -101,6 +101,9 @@
       </a>
       <a href="#terceirizados" class="nav-item" data-route="terceirizados">
         <i class="fa-solid fa-briefcase"></i> Terceirizados
+      </a>
+      <a href="#cargos-comissionados" class="nav-item" data-route="cargos-comissionados">
+        <i class="fa-solid fa-id-badge"></i> Relação de Cargos Comissionados
       </a>
 
       <div class="nav-group">Afastamentos</div>
@@ -1346,6 +1349,68 @@
       </section>
 
       <!-- ===== EXONERADOS ===== -->
+      <!-- ===== RELAÇÃO DE CARGOS COMISSIONADOS ===== -->
+      <section id="view-cargos-comissionados" class="view-section">
+        <div class="cc-sheet">
+          <header class="cc-masthead">
+            <img class="cc-logo" src="MARCA-PREFS-VERTICAL-convertido-de-png.png" alt="Prefeitura Municipal de São Luís">
+            <div class="cc-heading">
+              <div class="cc-kicker">SEMCAS</div>
+              <h2 class="cc-title">Secretaria Municipal da Criança e Assistência Social</h2>
+              <p class="cc-subtitle">Relação de Cargos Comissionados e seus respectivos ocupantes</p>
+            </div>
+            <div class="cc-brand-right">PREFEITURA MUNICIPAL<span>DE SÃO LUÍS · MARANHÃO</span></div>
+          </header>
+
+          <p class="cc-legal"><strong>Base legal:</strong> Lei nº 3.746, de 26/11/1998; Lei nº 3.779, de 30/12/1998; Lei nº 4.853, de 03/09/2007; e Lei nº 5.608, de 18/01/2012. Ocupantes conforme cadastro atual do sistema (servidores ativos com simbologia DAS, DAI ou DAE).</p>
+
+          <section class="cc-summary" aria-label="Resumo da relação">
+            <div class="cc-metric" data-cc-modo="" role="button" tabindex="0" title="Ver todos os cargos"><strong id="cc-total">—</strong><span>Total de cargos</span></div>
+            <div class="cc-metric" data-cc-modo="preenchidos" role="button" tabindex="0" title="Ver só os cargos preenchidos"><strong id="cc-preenchidos">—</strong><span>Cargos preenchidos</span></div>
+            <div class="cc-metric cc-metric-vago" data-cc-modo="vagos" role="button" tabindex="0" title="Ver só os cargos vagos"><strong id="cc-vagos">—</strong><span>Cargos vagos</span></div>
+          </section>
+
+          <div class="cc-toolbar cc-no-print">
+            <input class="form-control cc-search" id="cc-busca" type="search" placeholder="Pesquisar por cargo, nome, simbologia ou lotação…" aria-label="Pesquisar na relação">
+            <select class="form-control cc-select" id="cc-filtro-cat" aria-label="Filtrar por cargo">
+              <option value="">Todos os cargos</option>
+            </select>
+            <label class="cc-check"><input type="checkbox" id="cc-so-vagos"> Só vagos</label>
+            <button type="button" class="btn-primary" id="cc-btn-imprimir"><i class="fa-solid fa-print"></i> Imprimir / PDF</button>
+            <button type="button" class="btn-secondary" id="cc-btn-limpar">Limpar</button>
+            <span class="cc-count" id="cc-count"></span>
+          </div>
+
+          <div class="cc-table-wrap">
+            <table class="cc-table" aria-label="Relação de cargos comissionados">
+              <thead>
+                <tr><th>Nº</th><th>Cargo / nomenclatura</th><th>Nomeado(a)</th><th>Data da nomeação</th><th>Simb.</th><th>Lotação / unidade</th></tr>
+              </thead>
+              <tbody id="cc-rows">
+                <tr><td colspan="6" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="cc-paginacao cc-no-print" id="cc-paginacao" hidden></div>
+
+          <section class="cc-resumo" aria-label="Quadro resumo de cargos">
+            <h3>Quadro resumo de cargos e quantidades</h3>
+            <div class="cc-table-wrap">
+              <table class="cc-table cc-resumo-table">
+                <thead><tr><th>Cargo</th><th>Simb.</th><th>Quadro</th><th>Preenchidos</th><th>Vagos</th></tr></thead>
+                <tbody id="cc-resumo-rows"></tbody>
+                <tfoot id="cc-resumo-foot"></tfoot>
+              </table>
+            </div>
+          </section>
+
+          <footer class="cc-footer">
+            <span>SEMCAS · Relação de cargos comissionados</span>
+            <span id="cc-gerado-em"></span>
+          </footer>
+        </div>
+      </section>
+
       <section id="view-exonerados" class="view-section">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">
           <div>
@@ -2547,7 +2612,7 @@
 <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
-  <script type="module" src="js/app.js?v=20261108j"></script>
+  <script type="module" src="js/app.js?v=20261123l"></script>
 
 
 

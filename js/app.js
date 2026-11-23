@@ -5703,6 +5703,307 @@ if (typeof rotas !== 'undefined') {
     render: () => window.renderGiapAuditoriaSaidas?.()
   };
   rotas.remuneracoes = { titulo: 'Remunerações', bread: 'Remunerações', render: renderRemuneracoes };
+  rotas['cargos-comissionados'] = {
+    titulo: 'Relação de Cargos Comissionados',
+    bread: 'Cargos Comissionados',
+    render: () => renderCargosComissionados()
+  };
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║   RELAÇÃO DE CARGOS COMISSIONADOS — quadro × ocupantes atuais ║
+// ╚══════════════════════════════════════════════════════════════╝
+// Quadro de cargos da SEMCAS (Leis 3.746/98, 3.779/98, 4.853/07 e 5.608/12 — 281 cargos).
+// Cada servidor ativo com simbologia entra na categoria pelo nível + palavras do cargo/função.
+const CC_QUADRO = [
+  { id: 'sec-titular',   nome: 'Secretário Municipal',                    simb: 'DAS',   qtd: 1,  test: (s, t) => /SECRETARI[OA] MUNICIPAL/.test(t) || (s === 'DAS' && !/ADJUNT/.test(t)) },
+  { id: 'sec-adj-gestao', nome: 'Secretário Adjunto de Gestão',           simb: 'DAS',   qtd: 1,  test: (s, t) => /ADJUNT\S* DE GESTAO/.test(t) || (s === 'DAS' && /ADJUNT/.test(t)) },
+  { id: 'sec-adj-ps',    nome: 'Secretário Adjunto de Proteção Social',    simb: 'DAS-1', qtd: 1,  test: (s, t) => /ADJUNT\S* DE PROTECAO/.test(t) || s === 'DAS-1' },
+  { id: 'superint',      nome: 'Superintendente',                          simb: 'DAS-3', qtd: 8,  test: (s, t) => s === 'DAS-3' && !/ASSESSORIA/.test(t) },
+  { id: 'chefe-jur',     nome: 'Chefe da Assessoria Jurídica',             simb: 'DAS-3', qtd: 1,  test: (s, t) => s === 'DAS-3' && /ASSESSORIA JUR/.test(t) },
+  { id: 'chefe-tec',     nome: 'Chefe da Assessoria Técnica',              simb: 'DAS-3', qtd: 1,  test: (s, t) => s === 'DAS-3' && /ASSESSORIA TEC/.test(t) },
+  { id: 'chefe-gab',     nome: 'Chefe de Gabinete',                        simb: 'DAS-4', qtd: 1,  test: (s) => s === 'DAS-4' },
+  { id: 'coord-serv',    nome: 'Coordenador de Serviço',                   simb: 'DAS-5', qtd: 26, test: (s, t) => s === 'DAS-5' && !/SECRETARI[OA][ -]EXECUTIV/.test(t) },
+  { id: 'sec-exec',      nome: 'Secretário-Executivo de Conselho',         simb: 'DAS-5', qtd: 3,  test: (s, t) => s === 'DAS-5' && /SECRETARI[OA][ -]EXECUTIV/.test(t) },
+  { id: 'analista-jur',  nome: 'Analista Jurídico',                        simb: 'DAS-6', qtd: 1,  test: (s, t) => s === 'DAS-6' && /ANALISTA JUR/.test(t) },
+  { id: 'analista-tec',  nome: 'Analista Técnico',                         simb: 'DAS-6', qtd: 3,  test: (s, t) => s === 'DAS-6' && /ANALISTA TEC/.test(t) },
+  { id: 'coord-unid',    nome: 'Coordenador de Unidade de Assistência Social', simb: 'DAS-6', qtd: 32, test: (s) => s === 'DAS-6' },
+  { id: 'diretor',       nome: 'Diretor Técnico de Serviço',               simb: 'DAS-7', qtd: 19, test: (s) => s === 'DAS-7' },
+  { id: 'chefe-serv',    nome: 'Chefe de Serviço',                         simb: 'DAI-1', qtd: 11, test: (s, t) => s === 'DAI-1' && /CHEFE DE SERVI/.test(t) },
+  { id: 'assessor-ns',   nome: 'Assessor / Assistente Técnico de Nível Superior', simb: 'DAI-1', qtd: 18, test: (s) => s === 'DAI-1' },
+  { id: 'assessor-nm',   nome: 'Assessor / Assistente Técnico de Nível Médio',    simb: 'DAI-2', qtd: 5,  test: (s) => s === 'DAI-2' },
+  { id: 'assist-abrig',  nome: 'Assistente de Unidade de Abrigamento',     simb: 'DAI-3', qtd: 30, test: (s) => s === 'DAI-3' },
+  { id: 'articulador',   nome: 'Articulador Comunitário',                  simb: 'DAI-4', qtd: 9,  test: (s, t) => s === 'DAI-4' && /ARTICULADOR/.test(t) },
+  { id: 'orientador',    nome: 'Orientador Social',                        simb: 'DAI-4', qtd: 15, test: (s) => s === 'DAI-4' },
+  { id: 'educador',      nome: 'Educador Social',                          simb: 'DAI-5', qtd: 45, test: (s) => s === 'DAI-5' },
+  { id: 'conselheiro',   nome: 'Conselheiro Tutelar',                      simb: 'DAE',   qtd: 50, test: (s) => s === 'DAE' }
+];
+const CC_POR_PAGINA = 5;
+const CC_ORDEM_SIMB = ['DAS', 'DAS-1', 'DAS-2', 'DAS-3', 'DAS-4', 'DAS-5', 'DAS-6', 'DAS-7', 'DAI-1', 'DAI-2', 'DAI-3', 'DAI-4', 'DAI-5', 'DAE'];
+
+window._ccLinhas = [];
+window._ccCarregadoEm = 0;
+
+function ccNorm(s) {
+  return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+}
+function ccDataBR(iso) {
+  if (!iso) return '';
+  const [a, m, d] = String(iso).slice(0, 10).split('-');
+  return d && m && a ? `${d}/${m}/${a}` : String(iso);
+}
+function ccSimbNorm(s) {
+  const v = ccNorm(s).replace(/\s+/g, '').replace(/^(DAS|DAI)(\d)$/, '$1-$2');
+  return v || null;
+}
+
+async function ccCarregar(forcar = false) {
+  if (!forcar && window._ccLinhas.length && Date.now() - window._ccCarregadoEm < 60000) return window._ccLinhas;
+
+  const { data: funcs, error: e1 } = await sb.from('funcionarios')
+    .select('id, nome, matricula, cargo, simbologia, data_admissao')
+    .eq('ativo', true).not('simbologia', 'is', null)
+    .order('nome').range(0, 4999);
+  if (e1) throw e1;
+  const ids = (funcs || []).map((f) => f.id);
+
+  const [vRes, dRes] = await Promise.all([
+    fetchTudo('v_funcionarios_atual', 'funcionario_id, funcao, lotacao_nome, vinculo, lotacao_desde', 'funcionario_id'),
+    ids.length
+      ? sb.from('diario_oficial_eventos').select('funcionario_id, acao, data_ato, data_publicacao')
+          .in('funcionario_id', ids).eq('acao', 'nomeacao').range(0, 4999)
+      : Promise.resolve({ data: [] })
+  ]);
+  if (vRes.error) throw vRes.error;
+
+  const atual = new Map();
+  (vRes.data || []).forEach((v) => { if (!atual.has(v.funcionario_id)) atual.set(v.funcionario_id, v); });
+  const nomeacao = new Map();
+  (dRes.data || []).forEach((d) => {
+    const dt = d.data_ato || d.data_publicacao;
+    if (dt && (!nomeacao.has(d.funcionario_id) || dt > nomeacao.get(d.funcionario_id))) nomeacao.set(d.funcionario_id, dt);
+  });
+
+  const linhas = (funcs || []).map((f) => {
+    const v = atual.get(f.id) || {};
+    const simb = ccSimbNorm(f.simbologia);
+    // Efetivo com cargo em comissão: o campo cargo guarda o cargo de origem (ex.: "TEC MUN NIVEL SUPERIOR…").
+    const cargoDeOrigem = /^(TEC |TMNS|TECNICO MUNICIPAL|AUXILIAR|AGENTE)/.test(ccNorm(f.cargo).trim()) || /TEC MUN/.test(ccNorm(f.cargo));
+    const comissionado = (v.vinculo || '') === 'Comissionado' && !cargoDeOrigem;
+    // Cargo exibido: comissionado usa o cargo de nomeação; efetivo com comissão usa a função exercida.
+    let cargo = comissionado ? (f.cargo || v.funcao) : (v.funcao || f.cargo);
+    if (cargo && v.funcao && cargo.trim().length < 14 && v.funcao.length > cargo.trim().length) cargo = v.funcao;
+    const textoTeste = ccNorm(`${f.cargo || ''} ${v.funcao || ''}`);
+    const cat = CC_QUADRO.find((c) => c.test(simb, textoTeste)) || null;
+    const obs = !comissionado && f.cargo && ccNorm(f.cargo) !== ccNorm(cargo)
+      ? `${v.vinculo && v.vinculo !== 'Comissionado' ? v.vinculo : 'Efetivo'} — cargo de origem: ${f.cargo}` : '';
+    // Data: nomeação registrada no Diário Oficial do sistema; senão, a data informada no perfil do servidor.
+    const dataNom = nomeacao.get(f.id) || f.data_admissao || null;
+    return {
+      id: f.id, nome: f.nome, matricula: f.matricula, cargo: cargo || '', simb: simb || '',
+      lotacao: v.lotacao_nome || 'Sem lotação', data: ccDataBR(dataNom), obs,
+      cat: cat ? cat.id : 'outros', vago: false,
+      // Efetivo com cargo em comissão não tem simbologia própria (recebe pelo cargo efetivo): não exibe.
+      efetivo: cargoDeOrigem || v.vinculo === 'Efetivo'
+    };
+  });
+
+  window._ccLinhas = linhas;
+  window._ccCarregadoEm = Date.now();
+  return linhas;
+}
+
+function ccMontarRelacao(linhas) {
+  // Ordena pela hierarquia do quadro; dentro do cargo, pela simbologia e pelo nome. Completa com as vagas.
+  const out = [];
+  const porCat = new Map(CC_QUADRO.map((c) => [c.id, []]));
+  const outros = [];
+  linhas.forEach((l) => (porCat.get(l.cat) || outros).push(l));
+  const ordena = (a, b) => (CC_ORDEM_SIMB.indexOf(a.simb) - CC_ORDEM_SIMB.indexOf(b.simb)) || a.nome.localeCompare(b.nome, 'pt-BR');
+  CC_QUADRO.forEach((c) => {
+    const ocup = porCat.get(c.id).sort(ordena);
+    out.push(...ocup.map((l) => ({ ...l, catNome: c.nome })));
+    for (let i = ocup.length; i < c.qtd; i++) {
+      out.push({ id: null, nome: 'VAGO', cargo: c.nome, simb: c.simb.split(' ')[0], lotacao: '', data: '', obs: '', cat: c.id, catNome: c.nome, vago: true });
+    }
+  });
+  outros.sort(ordena).forEach((l) => out.push({ ...l, catNome: 'Outros (fora do quadro)', obs: l.obs || 'Simbologia fora do quadro — conferir cadastro' }));
+  out.forEach((l, i) => { l.n = i + 1; });
+  return { relacao: out, porCat, outros };
+}
+
+function ccRender() {
+  const linhas = window._ccLinhas || [];
+  const { relacao, porCat, outros } = ccMontarRelacao(linhas);
+  const q = ccNorm($('cc-busca')?.value.trim());
+  const cat = $('cc-filtro-cat')?.value || '';
+  const soVagos = !!$('cc-so-vagos')?.checked;
+  const soPreenchidos = !soVagos && !!window._ccSoPreenchidos;
+  // Card ativo: Total (sem filtro de situação), Preenchidos ou Vagos
+  const modo = soVagos ? 'vagos' : soPreenchidos ? 'preenchidos' : '';
+  document.querySelectorAll('#view-cargos-comissionados .cc-metric[data-cc-modo]').forEach((el) =>
+    el.classList.toggle('cc-metric-ativo', el.dataset.ccModo === modo));
+
+  const filtrado = relacao.filter((r) =>
+    (!cat || r.cat === cat) && (!soVagos || r.vago) && (!soPreenchidos || !r.vago) &&
+    (!q || ccNorm([r.n, r.cargo, r.catNome, r.nome, r.matricula, r.data, r.efetivo ? '' : r.simb, r.lotacao, r.obs].join(' ')).includes(q)));
+
+  // Paginação só na tela e só sem filtro (5 por página, para o quadro resumo ficar visível).
+  // Com qualquer filtro, "Ver lista completa" ou na impressão, mostra todas as linhas.
+  const temFiltro = !!(q || cat || soVagos || soPreenchidos);
+  const assinatura = [q, cat, soVagos, soPreenchidos].join('|');
+  if (assinatura !== window._ccAssinatura) { window._ccAssinatura = assinatura; window._ccPagina = 1; window._ccVerTudo = false; }
+  const paginar = !temFiltro && !window._ccVerTudo && !window._ccImprimindo;
+  const totalPaginas = Math.max(1, Math.ceil(filtrado.length / CC_POR_PAGINA));
+  const pagina = Math.min(Math.max(1, window._ccPagina || 1), totalPaginas);
+  window._ccPagina = pagina;
+  const visiveis = paginar ? filtrado.slice((pagina - 1) * CC_POR_PAGINA, pagina * CC_POR_PAGINA) : filtrado;
+
+  const tbody = $('cc-rows');
+  tbody.innerHTML = visiveis.length ? visiveis.map((r) => `
+    <tr class="${r.vago ? 'cc-row-vago' : ''}">
+      <td class="cc-num" data-label="Nº">${r.n}</td>
+      <td class="cc-cargo" data-label="Cargo">${htmlEscape(r.cargo)}</td>
+      <td class="cc-nome" data-label="Nomeado(a)">${r.vago ? '<span class="cc-vago">VAGO</span>'
+        : `<a href="#funcionarios" onclick="event.preventDefault();window.abrirEdicao?.(${r.id})" class="cc-link">${htmlEscape(r.nome)}</a>`}${r.obs ? `<span class="cc-obs">${htmlEscape(r.obs)}</span>` : ''}</td>
+      <td class="cc-data" data-label="Nomeação">${htmlEscape(r.data) || (r.vago ? '' : '—')}</td>
+      <td class="cc-simb" data-label="Simb.">${r.efetivo ? '<span class="cc-sem-simb" title="Efetivo: sem simbologia">—</span>' : htmlEscape(r.simb)}</td>
+      <td class="cc-lotacao" data-label="Lotação">${htmlEscape(r.lotacao)}</td>
+    </tr>`).join('')
+    : '<tr><td colspan="6" class="empty-state">Nenhum registro encontrado.</td></tr>';
+
+  const pag = $('cc-paginacao');
+  if (pag) {
+    if (paginar && totalPaginas > 1) {
+      const ini = (pagina - 1) * CC_POR_PAGINA + 1, fim = Math.min(pagina * CC_POR_PAGINA, filtrado.length);
+      pag.innerHTML = `
+        <span class="cc-pag-info">Mostrando ${ini}–${fim} de ${filtrado.length}</span>
+        <div class="cc-pag-nav">
+          <button type="button" class="btn-secondary cc-pag-btn" data-pag="1" ${pagina === 1 ? 'disabled' : ''} title="Primeira página">«</button>
+          <button type="button" class="btn-secondary cc-pag-btn" data-pag="${pagina - 1}" ${pagina === 1 ? 'disabled' : ''}>‹ Anterior</button>
+          <span class="cc-pag-atual">Página ${pagina} de ${totalPaginas}</span>
+          <button type="button" class="btn-secondary cc-pag-btn" data-pag="${pagina + 1}" ${pagina === totalPaginas ? 'disabled' : ''}>Próxima ›</button>
+          <button type="button" class="btn-secondary cc-pag-btn" data-pag="${totalPaginas}" ${pagina === totalPaginas ? 'disabled' : ''} title="Última página">»</button>
+        </div>
+        <button type="button" class="btn-secondary cc-pag-btn" data-pag="tudo">Ver lista completa</button>`;
+      pag.hidden = false;
+    } else if (!paginar && !temFiltro && window._ccVerTudo) {
+      pag.innerHTML = `<span class="cc-pag-info">Lista completa: ${filtrado.length} linhas</span>
+        <button type="button" class="btn-secondary cc-pag-btn" data-pag="paginar">Voltar a paginar</button>`;
+      pag.hidden = false;
+    } else {
+      pag.innerHTML = '';
+      pag.hidden = true;
+    }
+  }
+
+  const totalQuadro = CC_QUADRO.reduce((s, c) => s + c.qtd, 0);
+  let preenchidos = 0, vagos = 0, excedentes = 0;
+  const resumo = CC_QUADRO.map((c) => {
+    const ocup = porCat.get(c.id).length;
+    const usados = Math.min(ocup, c.qtd);
+    preenchidos += usados; vagos += c.qtd - usados; excedentes += Math.max(0, ocup - c.qtd);
+    const exc = ocup > c.qtd ? ` <span class="cc-exc" title="Mais ocupantes que vagas no quadro">+${ocup - c.qtd}</span>` : '';
+    return `<tr class="cc-resumo-link${cat === c.id ? ' cc-resumo-ativo' : ''}" data-cat="${c.id}" tabindex="0" role="button" title="Ver quem ocupa este cargo">
+      <td data-label="Cargo"><i class="fa-solid fa-filter cc-resumo-ico"></i> ${htmlEscape(c.nome)}</td>
+      <td data-label="Simb." class="cc-simb">${htmlEscape(c.simb)}</td>
+      <td data-label="Quadro" class="cc-q">${c.qtd}</td>
+      <td data-label="Preenchidos" class="cc-q">${ocup}${exc}</td>
+      <td data-label="Vagos" class="cc-q ${c.qtd - usados ? 'cc-vago' : ''}">${c.qtd - usados}</td>
+    </tr>`;
+  });
+  $('cc-resumo-rows').innerHTML = resumo.join('');
+  $('cc-resumo-foot').innerHTML = `<tr>
+      <td colspan="2">Total</td><td class="cc-q">${totalQuadro}</td>
+      <td class="cc-q">${preenchidos}${excedentes ? ` <span class="cc-exc">+${excedentes}</span>` : ''}</td>
+      <td class="cc-q cc-vago">${vagos}</td></tr>`
+    + (outros.length ? `<tr><td colspan="5" class="cc-obs-foot">${outros.length} servidor(es) com simbologia fora do quadro aparecem no fim da relação para conferência.</td></tr>` : '')
+    + (excedentes ? `<tr><td colspan="5" class="cc-obs-foot">+N = ocupantes acima do quadro (ex.: suplentes convocados ou simbologia a conferir).</td></tr>` : '');
+
+  $('cc-total').textContent = totalQuadro;
+  $('cc-preenchidos').textContent = preenchidos;
+  $('cc-vagos').textContent = vagos;
+  $('cc-count').textContent = `${filtrado.length} de ${relacao.length} linhas`;
+  const dt = new Date(window._ccCarregadoEm || Date.now());
+  $('cc-gerado-em').textContent = `Gerado em ${dt.toLocaleDateString('pt-BR')} às ${dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+async function renderCargosComissionados() {
+  const sel = $('cc-filtro-cat');
+  if (sel && sel.options.length <= 1) {
+    CC_QUADRO.forEach((c) => sel.insertAdjacentHTML('beforeend', `<option value="${c.id}">${htmlEscape(c.nome)} (${htmlEscape(c.simb)})</option>`));
+    sel.insertAdjacentHTML('beforeend', '<option value="outros">Outros (fora do quadro)</option>');
+    let t = null;
+    $('cc-busca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(ccRender, 150); });
+    sel.addEventListener('change', ccRender);
+    $('cc-so-vagos').addEventListener('change', () => { window._ccSoPreenchidos = false; ccRender(); });
+    // Cards do topo: Total = tudo · Preenchidos = só ocupados · Vagos = só vagas (respeita o cargo filtrado)
+    const filtrarPeloCard = (card) => {
+      if (!card) return;
+      const m = card.dataset.ccModo;
+      $('cc-so-vagos').checked = m === 'vagos';
+      window._ccSoPreenchidos = m === 'preenchidos';
+      if (!m) { $('cc-busca').value = ''; sel.value = ''; }
+      ccRender();
+      document.querySelector('#view-cargos-comissionados .cc-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const cards = document.querySelector('#view-cargos-comissionados .cc-summary');
+    cards.addEventListener('click', (e) => filtrarPeloCard(e.target.closest('.cc-metric[data-cc-modo]')));
+    cards.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); filtrarPeloCard(e.target.closest('.cc-metric[data-cc-modo]')); }
+    });
+    // Clicar num cargo do quadro resumo filtra a relação por ele (clicar de novo limpa o filtro).
+    const filtrarPeloResumo = (tr) => {
+      if (!tr) return;
+      sel.value = sel.value === tr.dataset.cat ? '' : tr.dataset.cat;
+      $('cc-busca').value = ''; $('cc-so-vagos').checked = false; window._ccSoPreenchidos = false;
+      ccRender();
+      document.querySelector('#view-cargos-comissionados .cc-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    $('cc-resumo-rows').addEventListener('click', (e) => filtrarPeloResumo(e.target.closest('tr[data-cat]')));
+    $('cc-resumo-rows').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); filtrarPeloResumo(e.target.closest('tr[data-cat]')); }
+    });
+    $('cc-btn-limpar').addEventListener('click', () => {
+      $('cc-busca').value = ''; sel.value = ''; $('cc-so-vagos').checked = false; window._ccSoPreenchidos = false; ccRender();
+    });
+    $('cc-paginacao').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pag]');
+      if (!b || b.disabled) return;
+      const v = b.dataset.pag;
+      if (v === 'tudo') window._ccVerTudo = true;
+      else if (v === 'paginar') { window._ccVerTudo = false; window._ccPagina = 1; }
+      else window._ccPagina = Number(v);
+      ccRender();
+      document.querySelector('#view-cargos-comissionados .cc-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    // Impressão sempre sai sem paginação (botão ou Ctrl+P com a página aberta).
+    const antesImprimir = () => {
+      if (state.rotaAtual !== 'cargos-comissionados') return;
+      document.body.classList.add('cc-print');
+      window._ccImprimindo = true; ccRender();
+    };
+    const depoisImprimir = () => {
+      document.body.classList.remove('cc-print');
+      if (!window._ccImprimindo) return;
+      window._ccImprimindo = false; ccRender();
+    };
+    window.addEventListener('beforeprint', antesImprimir);
+    window.addEventListener('afterprint', depoisImprimir);
+    $('cc-btn-imprimir').addEventListener('click', () => {
+      document.body.classList.add('cc-print');
+      antesImprimir();
+      setTimeout(() => window.print(), 50);
+    });
+  }
+  try {
+    if (!window._ccLinhas.length) $('cc-rows').innerHTML = '<tr><td colspan="6" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>';
+    await ccCarregar(true);
+    ccRender();
+  } catch (err) {
+    console.error('[cargos-comissionados]', err);
+    $('cc-rows').innerHTML = `<tr><td colspan="6" class="empty-state">Erro ao carregar: ${htmlEscape(err.message || err)}</td></tr>`;
+  }
 }
 
 // ╔══════════════════════════════════════════════════════════════╗
