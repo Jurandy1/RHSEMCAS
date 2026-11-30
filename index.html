@@ -192,70 +192,94 @@
     <div class="content-area">
 
       <!-- ===== PAINEL ===== -->
-      <section id="view-painel" class="view-section">
+      <section id="view-painel" class="view-section pnl">
 
-        <div id="alerta-licencas-painel" class="alerta-licenca-wrap" hidden></div>
+        <div id="alerta-licencas-painel" class="alerta-licenca-wrap pnl-alerta" hidden></div>
 
-        <div class="dash-section-header" style="margin-top:0">
-          <div class="dash-icon"><i class="fa-solid fa-calendar-week"></i></div>
-          <h2>Situação do dia</h2>
-          <div class="dash-line"></div>
+        <div class="pnl-sec-title"><i class="fa-solid fa-calendar-days"></i><h2>Situação do dia</h2></div>
+        <div class="pnl-dia-grid" id="situacao-dia-grid">
+          <div class="pnl-kpi"><div class="pnl-kpi-lbl">Em férias hoje</div><div class="pnl-kpi-val"><span class="spinner"></span></div></div>
         </div>
-        <div class="kpi-grid situacao-dia-grid" id="situacao-dia-grid">
-          <div class="kpi-card situacao-dia-card" style="border-top-color:var(--gov-green,#107c41)">
-            <div class="kpi-card-label">Em férias hoje</div>
-            <div class="kpi-card-value"><span class="spinner"></span></div>
+
+        <div class="pnl-sec-title"><i class="fa-solid fa-users"></i><h2>Quadro de Servidores</h2></div>
+        <div class="pnl-quadro-grid" id="stats-grid">
+          <div class="pnl-kpi"><div class="pnl-kpi-lbl">Carregando</div><div class="pnl-kpi-val"><span class="spinner"></span></div></div>
+        </div>
+
+        <div class="pnl-row pnl-row-2">
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-calendar-check"></i> Afastamentos em Andamento</h3>
+              <button type="button" class="pnl-link" onclick="location.hash='#licencas'">Ver detalhado <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table">
+              <thead><tr><th>Tipo</th><th class="pnl-num">Quantidade</th><th>Descrição</th></tr></thead>
+              <tbody id="pnl-afastamentos"><tr><td colspan="3" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-right-left"></i> Movimentações Recentes</h3>
+              <button type="button" class="pnl-link" onclick="location.hash='#cedidos'">Ver todas <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table pnl-table-fix pnl-table-mov">
+              <thead><tr><th>Data</th><th>Movimentação</th><th>Servidor</th><th>Origem / Destino</th></tr></thead>
+              <tbody id="pnl-movimentacoes"><tr><td colspan="4" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
           </div>
         </div>
 
-        <!-- Cabeçalho do Painel -->
-        <div class="dash-section-header" style="margin-top:0">
-          <div class="dash-icon"><i class="fa-solid fa-users"></i></div>
-          <h2>Quadro de Servidores</h2>
-          <div class="dash-line"></div>
-        </div>
-        <div class="kpi-grid" id="stats-grid">
-          <div class="kpi-card" style="border-top-color:var(--gov-blue-dark)">
-            <div class="kpi-card-label">Carregando</div>
-            <div class="kpi-card-value"><span class="spinner"></span></div>
+        <div class="pnl-row pnl-row-2">
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-file-signature"></i> Nomeações Recentes</h3>
+              <button type="button" class="pnl-link" onclick="pnlAbrirDiario('nomeacao')">Ver todas <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table pnl-table-fix pnl-table-atos">
+              <thead><tr><th>Data</th><th>Servidor</th><th>Cargo / Função</th><th>DO</th></tr></thead>
+              <tbody id="pnl-nomeacoes"><tr><td colspan="4" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-user-xmark"></i> Exonerações Recentes</h3>
+              <button type="button" class="pnl-link" onclick="pnlAbrirDiario('exoneracao')">Ver todas <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table pnl-table-fix pnl-table-atos">
+              <thead><tr><th>Data</th><th>Servidor</th><th>Cargo / Função</th><th>DO</th></tr></thead>
+              <tbody id="pnl-exoneracoes"><tr><td colspan="4" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
           </div>
         </div>
 
-        <!-- Gráficos -->
-        <div id="graficos-row" class="chart-row" style="display:none;margin-top:16px">
-          <div class="chart-card">
-            <div class="chart-card-title"><i class="fa-solid fa-chart-pie"></i> Distribuição por Vínculo</div>
-            <div style="position:relative;height:210px"><canvas id="chart-vinculos"></canvas></div>
+        <div class="pnl-row pnl-row-3">
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-sitemap"></i> Distribuição por Superintendência</h3>
+              <button type="button" class="pnl-link" onclick="location.hash='#organograma'">Ver completo <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table pnl-table-lg">
+              <thead><tr><th>Superintendência</th><th class="pnl-num">Servidores</th><th class="pnl-num">%</th></tr></thead>
+              <tbody id="cards-superintendencias"><tr><td colspan="3" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
           </div>
-          <div class="chart-card">
-            <div class="chart-card-title"><i class="fa-solid fa-chart-column"></i> Servidores por Tipo de Local</div>
-            <div style="position:relative;height:210px"><canvas id="chart-locais"></canvas></div>
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3><i class="fa-solid fa-location-dot"></i> Locais Operacionais</h3>
+              <button type="button" class="pnl-link" onclick="location.hash='#locais'">Ver todos <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+            <table class="pnl-table pnl-table-locais">
+              <thead><tr><th>Local</th><th class="pnl-num">Unidades</th><th class="pnl-num">Servidores</th></tr></thead>
+              <tbody id="cards-locais-resumo"><tr><td colspan="3" class="pnl-vazio"><span class="spinner"></span></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pnl-card">
+            <div class="pnl-card-head">
+              <h3 class="pnl-h3-alerta"><i class="fa-solid fa-triangle-exclamation"></i> Pendências Administrativas</h3>
+            </div>
+            <ul class="pnl-pend" id="pnl-pendencias"><li class="pnl-vazio"><span class="spinner"></span></li></ul>
           </div>
         </div>
-
-        <!-- Estrutura Organizacional -->
-        <div class="dash-section-header">
-          <div class="dash-icon"><i class="fa-solid fa-diagram-project"></i></div>
-          <h2>Estrutura Organizacional</h2>
-          <div class="dash-line"></div>
-        </div>
-        <div class="estrutura-grid" id="stats-estrutura"></div>
-
-        <!-- Superintendências -->
-        <div class="dash-section-header">
-          <div class="dash-icon"><i class="fa-solid fa-city"></i></div>
-          <h2>Superintendências</h2>
-          <div class="dash-line"></div>
-        </div>
-        <div class="super-grid" id="cards-superintendencias"></div>
-
-        <!-- Locais Operacionais -->
-        <div class="dash-section-header">
-          <div class="dash-icon"><i class="fa-solid fa-location-dot"></i></div>
-          <h2>Locais Operacionais</h2>
-          <div class="dash-line"></div>
-        </div>
-        <div class="locais-op-grid" id="cards-locais-resumo"></div>
 
       </section>
 

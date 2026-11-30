@@ -1642,70 +1642,205 @@ window.irParaLicencasComFiltro = function irParaLicencasComFiltro(filtro) {
   }
 };
 
+function pnlKpiHtml(c) {
+  return `
+      <div class="pnl-kpi clickable" style="border-top-color:${c.cor}" title="Clique para abrir">
+        <div class="pnl-kpi-lbl">${htmlEscape(c.lbl)}</div>
+        <div class="pnl-kpi-val">${(c.val || 0).toLocaleString('pt-BR')}</div>
+        <div class="pnl-kpi-sub">${htmlEscape(c.sub)}</div>
+        <span class="pnl-kpi-ico" aria-hidden="true"><i class="fa-solid ${c.ico}"></i></span>
+      </div>`;
+}
+
+function pnlNome(n) {
+  const t = String(n || '').trim();
+  if (!t || t !== t.toUpperCase()) return t || '—';
+  const minus = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  return t.toLowerCase().split(/\s+/).map((p, i) => (i && minus.has(p)) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+}
+
+function pnlFmtData(d) {
+  if (!d) return '—';
+  const s = String(d).slice(0, 10);
+  const [a, m, dia] = s.split('-');
+  return a && m && dia ? `${dia}/${m}/${a}` : s;
+}
+
+window.pnlAbrirDiario = function pnlAbrirDiario(tipo) {
+  const sel = $('diario-filtro-tipo');
+  if (sel) sel.value = tipo || '';
+  if (typeof diarioPag !== 'undefined') diarioPag.page = 1;
+  if (location.hash === '#diario-oficial') carregarDiarioOficial();
+  else location.hash = '#diario-oficial';
+};
+
+/** Resumo de férias/licenças: Situação do dia, Afastamentos em Andamento e parte das Pendências. */
 async function carregarResumoDiaPainel() {
   const grid = $('situacao-dia-grid');
-  if (!grid) return;
+  if (!grid) return null;
   try {
     const resumo = await obterResumoFeriasLicencas();
     const cards = [
       {
-        lbl: 'Em férias hoje',
-        val: resumo.feriasKpis.em_ferias,
-        sub: 'Servidores em gozo de férias',
-        ico: 'fa-umbrella-beach',
-        cor: 'var(--gov-green,#107c41)',
+        lbl: 'Em férias hoje', val: resumo.feriasKpis.em_ferias, sub: 'Servidores em gozo de férias',
+        ico: 'fa-umbrella-beach', cor: 'var(--gov-green,#168821)',
         click: () => irParaFeriasComFiltro('em_ferias'),
       },
       {
-        lbl: 'Em licença / afastamento',
-        val: resumo.licTotal,
-        sub: 'Afastamentos ativos',
-        ico: 'fa-notes-medical',
-        cor: 'var(--gov-orange,#ed7b2f)',
+        lbl: 'Em licença / afastamento', val: resumo.licTotal, sub: 'Afastamentos ativos',
+        ico: 'fa-notes-medical', cor: 'var(--gov-orange,#ed7b2f)',
         click: () => irParaLicencasComFiltro('total'),
       },
       {
-        lbl: 'Licenças vencidas',
-        val: resumo.licVencidas,
-        sub: 'Aguardando retorno à ativa',
-        ico: 'fa-triangle-exclamation',
-        cor: 'var(--gov-red,#c53030)',
-        click: () => {
-          if (resumo.licVencidas > 0) {
-            irParaLicencasComFiltro('vencidas');
-          } else {
-            irParaLicencasComFiltro('total');
-          }
-        },
+        lbl: 'Licenças vencidas', val: resumo.licVencidas, sub: 'Aguardando retorno à ativa',
+        ico: 'fa-triangle-exclamation', cor: 'var(--gov-red,#e52207)',
+        click: () => irParaLicencasComFiltro(resumo.licVencidas > 0 ? 'vencidas' : 'total'),
       },
     ];
-    grid.innerHTML = cards.map((c) => `
-      <div class="kpi-card situacao-dia-card" style="border-top-color:${c.cor}">
-        <div class="kpi-card-label">${htmlEscape(c.lbl)}</div>
-        <div class="kpi-card-value">${(c.val || 0).toLocaleString('pt-BR')}</div>
-        <div class="kpi-card-sub">${htmlEscape(c.sub)}</div>
-        <i class="fa-solid ${c.ico} kpi-card-bg-icon" aria-hidden="true"></i>
-      </div>`).join('');
-    grid.querySelectorAll('.situacao-dia-card').forEach((el, i) => { el.onclick = cards[i].click; });
+    grid.innerHTML = cards.map(pnlKpiHtml).join('');
+    grid.querySelectorAll('.pnl-kpi').forEach((el, i) => { el.onclick = cards[i].click; });
+
+    const tb = $('pnl-afastamentos');
+    if (tb) {
+      const linhas = [
+        { cls: 'lic', ico: 'fa-notes-medical', tipo: 'Licenças', val: resumo.licTotal, desc: 'Servidores em licença/afastamento', click: () => irParaLicencasComFiltro('total') },
+        { cls: 'fer', ico: 'fa-umbrella-beach', tipo: 'Férias', val: resumo.feriasKpis.em_ferias, desc: 'Servidores em gozo de férias', click: () => irParaFeriasComFiltro('em_ferias') },
+        { cls: 'out', ico: 'fa-hourglass-half', tipo: 'Outros Afastamentos', val: resumo.licVencidas, desc: 'Aguardando retorno à atividade', click: () => irParaLicencasComFiltro('vencidas') },
+      ];
+      tb.innerHTML = linhas.map((l) => `
+        <tr class="clickable">
+          <td class="pnl-td-tipo"><span class="pnl-tipo pnl-tipo--${l.cls}"><i class="fa-solid ${l.ico}"></i> ${l.tipo}</span></td>
+          <td class="pnl-num">${(l.val || 0).toLocaleString('pt-BR')}</td>
+          <td>${l.desc}</td>
+        </tr>`).join('');
+      tb.querySelectorAll('tr').forEach((tr, i) => { tr.onclick = linhas[i].click; });
+    }
+    return resumo;
   } catch (e) {
     console.warn('[painel] resumo do dia:', e);
+    return null;
   }
 }
 
+/** Nomeações, exonerações e movimentações recentes (Diário Oficial, cedências e lotações). */
+async function carregarMovimentacoesPainel() {
+  const linhaVazia = (cols, txt) => `<tr><td colspan="${cols}" class="pnl-vazio">${txt}</td></tr>`;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const [dioRes, cedRes, lotRes] = await Promise.all([
+    sb.from('v_diario_oficial_eventos').select('*')
+      .order('data_publicacao', { ascending: false }).order('id', { ascending: false }).limit(60)
+      .then((r) => r).catch(() => ({ data: [] })),
+    sb.from('v_cedencias_atuais').select('*')
+      .order('created_at', { ascending: false }).limit(8)
+      .then((r) => r).catch(() => ({ data: [] })),
+    sb.from('funcionario_lotacao').select('funcionario_id, lotacao_id, data_inicio')
+      .lte('data_inicio', hoje).order('data_inicio', { ascending: false }).limit(8)
+      .then((r) => r).catch(() => ({ data: [] })),
+  ]);
+
+  const atos = dioRes.data || [];
+  const tipoAto = (e) => e.tipo_exibicao || e.acao;
+  const nomeAto = (e) => pnlNome(e.funcionario_nome || e.nome);
+  const doAto = (e) => `nº ${diarioNumeroEdicao(e.edicao)}`;
+  const cargoAto = (e) => {
+    const c = diarioSepararCargoSimbologia(e);
+    return c.cargo || c.simbologia || '—';
+  };
+  const tabelaAtos = (id, tipo, vazio) => {
+    const tb = $(id);
+    if (!tb) return;
+    const lista = atos.filter((e) => tipoAto(e) === tipo).slice(0, 3);
+    tb.innerHTML = lista.length ? lista.map((e) => `
+      <tr>
+        <td>${pnlFmtData(e.data_publicacao || e.data_ato)}</td>
+        <td class="pnl-trunc" title="${htmlEscape(nomeAto(e))}">${htmlEscape(nomeAto(e))}</td>
+        <td class="pnl-trunc" title="${htmlEscape(cargoAto(e))}">${htmlEscape(cargoAto(e))}</td>
+        <td style="white-space:nowrap">${htmlEscape(doAto(e))}</td>
+      </tr>`).join('') : linhaVazia(4, vazio);
+  };
+  tabelaAtos('pnl-nomeacoes', 'nomeacao', 'Nenhuma nomeação registrada.');
+  tabelaAtos('pnl-exoneracoes', 'exoneracao', 'Nenhuma exoneração registrada.');
+
+  // Movimentações: junta as fontes e mostra as mais recentes
+  const lots = lotRes.data || [];
+  const nomes = {};
+  const idsLot = [...new Set(lots.map((l) => l.funcionario_id).filter(Boolean))];
+  if (idsLot.length) {
+    try {
+      const fs = await fetchInChunks('funcionarios', 'id, nome', 'id', idsLot);
+      for (const f of fs || []) nomes[f.id] = f.nome;
+    } catch { /* sem nomes */ }
+  }
+  const nomeLotacao = (id) => state.lotacoes.find((l) => Number(l.id) === Number(id))?.nome || '—';
+  const movs = [
+    ...atos.filter((e) => ['nomeacao', 'exoneracao'].includes(tipoAto(e))).slice(0, 8).map((e) => ({
+      data: e.data_publicacao || e.data_ato,
+      tipo: tipoAto(e),
+      rotulo: tipoAto(e) === 'nomeacao' ? 'Nomeação' : 'Exoneração',
+      nome: nomeAto(e),
+      od: `DO ${doAto(e)}`,
+      click: () => pnlAbrirDiario(tipoAto(e)),
+    })),
+    ...(cedRes.data || []).map((c) => {
+      const recebido = String(c.tipo || '').toUpperCase() === 'RECEBIDO';
+      return {
+        data: c.created_at,
+        tipo: recebido ? 'recebido' : 'cedido',
+        rotulo: recebido ? 'Cessão (Recebido)' : 'Cessão (Cedido)',
+        nome: pnlNome(c.nome),
+        od: recebido
+          ? `${c.orgao_destino_origem || '—'} / ${c.lotacao_nome || 'SEMCAS'}`
+          : `SEMCAS / ${c.orgao_destino_origem || '—'}`,
+        click: () => { location.hash = '#cedidos'; },
+      };
+    }),
+    ...lots.map((l) => ({
+      data: l.data_inicio,
+      tipo: 'lotacao',
+      rotulo: 'Lotação',
+      nome: nomes[l.funcionario_id] ? pnlNome(nomes[l.funcionario_id]) : `Servidor #${l.funcionario_id}`,
+      od: nomeLotacao(l.lotacao_id),
+      click: () => verHistorico(l.funcionario_id),
+    })),
+  ].filter((m) => m.data)
+    .sort((a, b) => String(b.data).slice(0, 10).localeCompare(String(a.data).slice(0, 10)))
+    .slice(0, 4);
+
+  const tbMov = $('pnl-movimentacoes');
+  if (tbMov) {
+    tbMov.innerHTML = movs.length ? movs.map((m) => `
+      <tr class="clickable">
+        <td>${pnlFmtData(m.data)}</td>
+        <td><span class="pnl-mov pnl-mov--${m.tipo}">${m.rotulo}</span></td>
+        <td class="pnl-trunc" title="${htmlEscape(m.nome)}">${htmlEscape(m.nome)}</td>
+        <td class="pnl-trunc" title="${htmlEscape(m.od)}">${htmlEscape(m.od)}</td>
+      </tr>`).join('') : linhaVazia(4, 'Nenhuma movimentação recente.');
+    tbMov.querySelectorAll('tr.clickable').forEach((tr, i) => { tr.onclick = movs[i].click; });
+  }
+}
+
+const PNL_DESC_LOCAIS = [
+  [/CREAS/, 'Centro de Referência Especializado de Assistência Social'],
+  [/CRAS/, 'Centro de Referência de Assistência Social'],
+  [/ABRIGO|ACOLHIMENTO/, 'Unidades de Acolhimento'],
+  [/\bPOP\b/, 'Centro de Referência para População em Situação de Rua'],
+];
+
 async function renderPainel() {
   atualizarAlertasLicenca(); // fire-and-forget no topo do painel
-  carregarResumoDiaPainel(); // fire-and-forget
-  const [kpiRes, vincsRes, locaisRes, cedKpiRes, totalRes, semLotRes, atuacaoTercRes] = await Promise.all([
+  const resumoP = carregarResumoDiaPainel();
+  carregarMovimentacoesPainel().catch((e) => console.warn('[painel] movimentações:', e));
+  const [kpiRes, vincsRes, locaisRes, totalRes, semLotRes, atuacaoTercRes, dioResumo] = await Promise.all([
     sb.from('v_dashboard_kpis').select('*').single(),
     sb.from('v_dashboard_vinculos').select('*'),
     sb.from('v_locais_resumo').select('*'),
-    sb.from('v_cedencias_kpis').select('*').single().then(r=>r).catch(()=>({data:null, error:true})),
     // total real de ativos: a view de KPIs só conta quem tem lotação ativa
     sb.from('v_funcionarios_atual').select('funcionario_id', { count: 'exact', head: true }),
     sb.from('v_servidores_sem_lotacao').select('funcionario_id', { count: 'exact', head: true }).then(r => r).catch(() => ({ count: 0, error: true })),
     // servidores com outro vínculo que também atuam como terceirizados: contam nos dois
     sb.from('funcionarios').select('id', { count: 'exact', head: true })
-      .eq('atuacao_terceirizada', true).eq('ativo', true).then(r => r).catch(() => ({ count: 0, error: true }))
+      .eq('atuacao_terceirizada', true).eq('ativo', true).then(r => r).catch(() => ({ count: 0, error: true })),
+    sb.rpc('diario_resumo').then(r => r).catch(() => ({ data: null })),
   ]);
 
   const kpi    = kpiRes.data    || null;
@@ -1721,42 +1856,35 @@ async function renderPainel() {
     else vincs.push({ vinculo: 'Terceirizado', total: qtdAtuacaoTerc });
     (vTerc || vincs[vincs.length - 1]).atuacao_terc = qtdAtuacaoTerc;
   }
+  vincs.sort((a, b) => (b.total || 0) - (a.total || 0));
   const locais = locaisRes.data || [];
-  const cedKpi = cedKpiRes.data || null;
   const totalAtivos = totalRes.count ?? null;
   const totalSemLotacao = semLotRes?.count || 0;
 
   ajustarLocaisResumo(locais);
-  const ctCard = locais.find(l => (l.categoria || '').toUpperCase().includes('TUTELAR'));
 
   const icoVinc = {
-    'Efetivo':'fa-id-card','Comissionado':'fa-user-tie',
-    'Terceirizado':'fa-briefcase','Serviço Prestado':'fa-file-signature',
-    'Contrato Temporário':'fa-file-contract'
+    'Efetivo':'fa-id-card','Comissionado':'fa-user','Terceirizado':'fa-briefcase',
+    'Serviço Prestado':'fa-file-signature','Contrato Temporário':'fa-file-lines'
   };
-
   const corVinc = {
     'Efetivo':'#1351b4','Comissionado':'#b28900',
     'Terceirizado':'#3B6D11','Serviço Prestado':'#534AB7',
-    'Contrato Temporário':'#993C1D','Outro':'#999'
+    'Contrato Temporário':'#c53030','Outro':'#999'
   };
 
   const irParaFuncionarios = (filtros) => {
     state.filtros = filtros;
     state.page = 1;
-    if (location.hash === '#funcionarios') {
-      renderFuncionarios();
-    } else {
-      location.hash = '#funcionarios';
-    }
+    if (location.hash === '#funcionarios') renderFuncionarios();
+    else location.hash = '#funcionarios';
   };
 
+  const totalServ = totalAtivos ?? kpi?.total_servidores ?? vincs.reduce((s, v) => s + (v.total || 0), 0);
   if (kpi || vincs.length > 0) {
-    const totalServ = totalAtivos ?? kpi?.total_servidores ?? vincs.reduce((s,v)=>s+(v.total||0),0);
     const cards = [
       {
-        lbl:'Total de Servidores', val: totalServ,
-        sub:'Todos os vínculos · ativos', cor:'#071d41', ico:'fa-users',
+        lbl: 'Total de Servidores', val: totalServ, sub: 'Todos os vínculos · ativos', cor: '#071d41', ico: 'fa-users',
         click: () => irParaFuncionarios(filtrosBase())
       },
       ...vincs.map(v => {
@@ -1765,150 +1893,76 @@ async function renderPainel() {
           lbl: v.vinculo, val: v.total,
           sub: v.atuacao_terc
             ? `inclui ${v.atuacao_terc} com outro vínculo SEMCAS`
-            : `${Math.round((v.total/totalServ)*100)||0}% do total`,
+            : `${Math.round((v.total / totalServ) * 100) || 0}% do total`,
           cor: corVinc[v.vinculo] || '#888',
           ico: icoVinc[v.vinculo] || 'fa-user',
           click: () => irParaFuncionarios(filtrosBase({ vinculo_id: vinculoId }))
         };
       })
     ];
-    
-    if (cedKpi) {
-      cards.push({
-        lbl:'Servidores Cedidos', val: cedKpi.total_cedidos || 0,
-        sub:'Afastados / Emprestados', cor:'var(--gov-yellow)', ico:'fa-arrow-right-from-bracket',
-        click: () => { location.hash = '#cedidos'; }
-      });
-      cards.push({
-        lbl:'Servidores Recebidos', val: cedKpi.total_recebidos || 0,
-        sub:'Origem Externa', cor:'var(--gov-green)', ico:'fa-arrow-right-to-bracket',
-        click: () => { location.hash = '#cedidos'; }
-      });
-    }
-
-    cards.push({
-      lbl: 'Sem lotação',
-      val: totalSemLotacao,
-      sub: 'Ativos sem lotação atual',
-      ico: 'fa-building-circle-xmark',
-      cor: 'var(--gov-orange,#ed8936)',
-      click: () => { location.hash = '#sem-lotacao'; }
-    });
-
-    $('stats-grid').innerHTML = cards.map(c => `
-      <div class="kpi-card" style="border-top-color:${c.cor}">
-        <div class="kpi-card-label">${htmlEscape(c.lbl)}</div>
-        <div class="kpi-card-value">${(c.val||0).toLocaleString('pt-BR')}</div>
-        <div class="kpi-card-sub">${htmlEscape(c.sub)}</div>
-        <i class="fa-solid ${c.ico || 'fa-users'} kpi-card-bg-icon" aria-hidden="true"></i>
-      </div>`).join('');
-    $$('#stats-grid .kpi-card').forEach((el, i) => { el.onclick = cards[i].click; });
-
-    if (vincs.length > 0) {
-      $('graficos-row').style.display = 'grid';
-      const chartInstance = Chart.getChart('chart-vinculos');
-      if (chartInstance) { chartInstance.destroy(); }
-      await new Promise(r => setTimeout(r, 50));
-      const ctxV = $('chart-vinculos').getContext('2d');
-      _chartVinculos = new Chart(ctxV, {
-        type: 'doughnut',
-        data: {
-          labels: vincs.map(v => v.vinculo),
-          datasets: [{ data: vincs.map(v => v.total), backgroundColor: vincs.map(v => corVinc[v.vinculo] || '#ccc'), borderWidth: 2, borderColor: '#fff' }]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false,
-          plugins: {
-            legend: { position: 'right', labels: { font: { size: 11 }, padding: 10, boxWidth: 12 } },
-            tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} (${Math.round(ctx.parsed/totalServ*100)}%)` } }
-          },
-          onClick: (e, els) => {
-            if (els.length > 0) {
-              const v = vincs[els[0].index];
-              const vid = v.vinculo_id ?? state.vinculos.find(x => x.categoria === v.vinculo)?.id ?? null;
-              irParaFuncionarios(filtrosBase({ vinculo_id: vid }));
-            }
-          }
-        }
-      });
-    }
+    $('stats-grid').innerHTML = cards.map(pnlKpiHtml).join('');
+    $$('#stats-grid .pnl-kpi').forEach((el, i) => { el.onclick = cards[i].click; });
   }
 
-  if (locais.length > 0) {
-    $('graficos-row').style.display = 'grid';
-    if (_chartLocais) { _chartLocais.destroy(); _chartLocais = null; }
-    await new Promise(r => setTimeout(r, 50));
-    const ctxL = $('chart-locais').getContext('2d');
-    const coresLocais = ['#1351b4','#168821','#e52207','#534AB7','#3B6D11','#0F6E56','#993C1D'];
-    _chartLocais = new Chart(ctxL, {
-      type: 'bar',
-      data: {
-        labels: locais.map(l => l.categoria),
-        datasets: [{
-          label: 'Servidores', data: locais.map(l => l.qtd_funcionarios),
-          backgroundColor: locais.map((_,i) => coresLocais[i % coresLocais.length]),
-          borderRadius: 4
-        }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.y} servidores` } } },
-        scales: { y: { beginAtZero: true, ticks: { precision: 0, stepSize: 1 } },
-                  x: { ticks: { font: { size: 11 } } } },
-        onClick: (e, els) => {
-          if (els.length > 0) {
-            const l = locais[els[0].index];
-            location.hash = `#locais/${encodeURIComponent(l.categoria)}`;
-          }
-        }
-      }
-    });
-  }
-
-  if (kpi) {
-    $('stats-estrutura').innerHTML = [
-      { lbl:'Total de Lotações',    val: kpi.total_lotacoes,          sub:'Cadastradas',          cor:'#071d41', ico:'fa-sitemap' },
-      { lbl:'Superintendências',    val: kpi.total_superintendencias, sub:'Topo da estrutura',    cor:'#1351b4', ico:'fa-landmark' },
-      { lbl:'Coordenações',         val: kpi.total_coordenacoes,      sub:'Nível tático',         cor:'#b28900', ico:'fa-people-group' },
-      { lbl:'Diretorias Técnicas',  val: kpi.total_diretorias,        sub:'Nível técnico',        cor:'#3B6D11', ico:'fa-clipboard-list' },
-      { lbl:'Unidades Operacionais',val: (kpi.total_unidades || 0) + (ctCard?.qtd_unidades || 0), sub:'CRAS/CREAS/Abrigos/CT',cor:'#534AB7', ico:'fa-house-chimney-user' },
-    ].map(c => `
-      <div class="estrutura-item" style="border-top-color:${c.cor}">
-        <i class="fa-solid ${c.ico} estrutura-item-icon" aria-hidden="true"></i>
-        <div class="estrutura-item-val">${(c.val||0).toLocaleString('pt-BR')}</div>
-        <div class="estrutura-item-lbl">${c.lbl}</div>
-        <div class="estrutura-item-sub">${c.sub}</div>
-      </div>`).join('');
-  }
-
+  // Distribuição por Superintendência
   const supers = state.lotacoes.filter(l => l.tipo && l.tipo.toUpperCase().includes('SUPERIN') && !l.parent_id);
-  if (supers.length > 0) {
-    $('cards-superintendencias').innerHTML = supers.map(s => `
-      <div class="super-card" data-id="${s.id}">
-        <div class="super-card-name">${htmlEscape(s.nome)}</div>
-        <div class="super-card-count">${(s.funcionarios_total ?? s.funcionarios_direto ?? 0).toLocaleString('pt-BR')}</div>
-        <div class="super-card-label">servidores</div>
-      </div>`).join('');
-    $$('#cards-superintendencias .super-card').forEach(el => {
-      el.onclick = () => {
-        state.filtros = filtrosBase({ lotacao_id: Number(el.dataset.id) });
-        location.hash = '#funcionarios';
-      };
+  const tbSup = $('cards-superintendencias');
+  if (tbSup) {
+    tbSup.innerHTML = supers.length ? supers.map(s => {
+      const qtd = s.funcionarios_total ?? s.funcionarios_direto ?? 0;
+      const pct = totalServ ? (qtd / totalServ * 100) : 0;
+      return `
+        <tr class="clickable" data-id="${s.id}">
+          <td title="${htmlEscape(s.nome)}">${htmlEscape(String(s.nome || '').replace(/Superintend[êe]ncia\s+(de|da|do)\s+/i, ''))}</td>
+          <td class="pnl-num">${qtd.toLocaleString('pt-BR')}</td>
+          <td class="pnl-num" style="font-weight:500">${pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="3" class="pnl-vazio">Nenhuma superintendência cadastrada.</td></tr>';
+    tbSup.querySelectorAll('tr.clickable').forEach(el => {
+      el.onclick = () => irParaFuncionarios(filtrosBase({ lotacao_id: Number(el.dataset.id) }));
     });
   }
 
-  $('cards-locais-resumo').innerHTML = locais.map(l => {
-    const ico = iconeTipoLocalHtml(l.categoria);
-    return `
-    <div class="loc-card" data-cat="${htmlEscape(l.categoria)}">
-      ${ico}
-      <div class="loc-card-name">${htmlEscape(l.categoria)}</div>
-      <div class="loc-card-units"><strong>${l.qtd_unidades}</strong> unidades &nbsp;·&nbsp; <strong>${l.qtd_funcionarios}</strong> servidores</div>
-    </div>`;
-  }).join('');
-  $$('#cards-locais-resumo .loc-card').forEach(el => {
-    el.onclick = () => { location.hash = `#locais/${encodeURIComponent(el.dataset.cat)}`; };
-  });
+  // Locais Operacionais
+  const tbLoc = $('cards-locais-resumo');
+  if (tbLoc) {
+    const totU = locais.reduce((s, l) => s + (Number(l.qtd_unidades) || 0), 0);
+    const totF = locais.reduce((s, l) => s + (Number(l.qtd_funcionarios) || 0), 0);
+    tbLoc.innerHTML = locais.map(l => {
+      const cat = String(l.categoria || '');
+      const desc = PNL_DESC_LOCAIS.find(([re]) => re.test(cat.toUpperCase()))?.[1] || '';
+      return `
+        <tr class="clickable" data-cat="${htmlEscape(cat)}">
+          <td><div class="pnl-local">${iconeTipoLocalHtml(cat)}<div><strong>${htmlEscape(cat)}</strong>${desc ? `<small>${desc}</small>` : ''}</div></div></td>
+          <td class="pnl-num">${(Number(l.qtd_unidades) || 0).toLocaleString('pt-BR')}</td>
+          <td class="pnl-num">${(Number(l.qtd_funcionarios) || 0).toLocaleString('pt-BR')}</td>
+        </tr>`;
+    }).join('') + `
+        <tr class="pnl-total"><td>Total</td><td class="pnl-num">${totU.toLocaleString('pt-BR')}</td><td class="pnl-num">${totF.toLocaleString('pt-BR')}</td></tr>`;
+    tbLoc.querySelectorAll('tr.clickable').forEach(el => {
+      el.onclick = () => { location.hash = `#locais/${encodeURIComponent(el.dataset.cat)}`; };
+    });
+  }
+
+  // Pendências Administrativas
+  const resumo = await resumoP;
+  const elPend = $('pnl-pendencias');
+  if (elPend) {
+    const itens = [
+      { cls: 'red', ico: 'fa-triangle-exclamation', txt: 'Licenças com vencimento crítico', val: resumo?.licVencidas || 0, click: () => irParaLicencasComFiltro('vencidas') },
+      { cls: 'yel', ico: 'fa-triangle-exclamation', txt: 'Férias a programar', val: resumo?.feriasKpis?.pendentes || 0, click: () => irParaFeriasComFiltro('pendentes') },
+      { cls: 'blu', ico: 'fa-circle-info', txt: 'Servidores sem lotação', val: totalSemLotacao, click: () => { location.hash = '#sem-lotacao'; } },
+      { cls: 'gry', ico: 'fa-calendar-days', txt: 'Publicações do Diário Oficial pendentes', val: Number(dioResumo?.data?.pendentes) || 0, click: () => { location.hash = '#diario-oficial'; } },
+    ];
+    elPend.innerHTML = itens.map(it => `
+      <li class="pnl-pend-item pnl-pend--${it.cls}" role="button" tabindex="0">
+        <i class="fa-solid ${it.ico}"></i><span>${it.txt}</span><b>${it.val.toLocaleString('pt-BR')}</b>
+      </li>`).join('');
+    elPend.querySelectorAll('.pnl-pend-item').forEach((el, i) => {
+      el.onclick = itens[i].click;
+      el.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); itens[i].click(); } };
+    });
+  }
 }
 
 // ╔══════════════════════════════════════════════════════════════╗
@@ -11948,7 +12002,7 @@ function classificarLicencasVencimento(lista) {
   return { vencidas, urgentes, proximas, total: vencidas.length + urgentes.length + proximas.length };
 }
 
-function montarHtmlAlertaLicenca(info, { compacto = false } = {}) {
+function montarHtmlAlertaLicenca(info, { compacto = false, semExemplos = false } = {}) {
   if (!info || info.total === 0) return '';
   const urgente = info.vencidas.length > 0 || info.urgentes.length > 0;
   const partes = [];
@@ -11962,7 +12016,7 @@ function montarHtmlAlertaLicenca(info, { compacto = false } = {}) {
     partes.push(`<strong>${info.proximas.length}</strong> vencendo em até ${LIC_AVISO_DIAS} dias`);
   }
 
-  const exemplos = [...info.vencidas, ...info.urgentes, ...info.proximas]
+  const exemplos = semExemplos ? '' : [...info.vencidas, ...info.urgentes, ...info.proximas]
     .slice(0, compacto ? 2 : 4)
     .map(l => {
       const d = l.dias_restantes;
@@ -12053,7 +12107,7 @@ async function atualizarAlertasLicenca() {
       }
     }
 
-    const htmlPainel = montarHtmlAlertaLicenca(info, { compacto: true });
+    const htmlPainel = montarHtmlAlertaLicenca(info, { compacto: true, semExemplos: true });
     const elPainel = $('alerta-licencas-painel');
     if (elPainel) {
       elPainel.innerHTML = htmlPainel;
