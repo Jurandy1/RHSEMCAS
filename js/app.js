@@ -12092,6 +12092,7 @@ function tipoLicencaCorrespondeKpi(tipo, kpiKey) {
   if (kpiKey === 'capacitacao') return t.includes('capacitacao');
   if (kpiKey === 'interesse_particular') return t.includes('interesse particular') || t.includes('interesses particulares');
   if (kpiKey === 'amamentacao') return t.includes('amamenta');
+  if (kpiKey === 'vacancia') return t.includes('vacancia');
   return true;
 }
 
@@ -12122,16 +12123,23 @@ async function renderLicencas() {
       ['Capacitação',         kpis.capacitacao,         'Estudo / qualificação',      'var(--gov-blue-dark)',    'capacitacao'],
       ['Interesse Particular',kpis.interesse_particular,'Sem vencimentos',            '#534AB7',                 'interesse_particular'],
       ['Amamentação',         kpis.amamentacao,         'Mães lactantes',             'var(--gov-green)',        'amamentacao'],
+      ['Vacância',            null,                     'Cargo inacumulável',         '#8A5A00',                 'vacancia'],
     ];
     $('licencas-kpis').innerHTML = cards.map(([lbl, val, sub, cor, kpi]) => `
       <div class="stat clickable${(window._licKpiFiltro || '') === kpi ? ' active' : ''}" style="border-left-color:${cor}" data-kpi="${kpi}" onclick="filtrarLicencasPorKpi('${kpi}')" title="Clique para filtrar">
         <div class="stat-lbl">${lbl}</div>
-        <div class="stat-val">${(val||0).toLocaleString('pt-BR')}</div>
+        <div class="stat-val">${val == null ? '…' : (val||0).toLocaleString('pt-BR')}</div>
         <div class="stat-sub">${sub}</div>
       </div>`).join('');
   }
 
   await carregarTabelaLicencas();
+  // Vacância não existe na v_licencas_kpis: conta a partir das licenças ativas carregadas (1 por servidor)
+  const elVac = document.querySelector('#licencas-kpis .stat[data-kpi="vacancia"] .stat-val');
+  if (elVac) {
+    const qtdVac = (window._licencasCache || []).filter(l => tipoLicencaCorrespondeKpi(l.tipo_afastamento, 'vacancia')).length;
+    elVac.textContent = qtdVac.toLocaleString('pt-BR');
+  }
   abrirModalLicencasVencidasSeNecessario();
 }
 
@@ -13497,7 +13505,8 @@ const TIPOS_LICENCA_OFICIAIS = [
   'Licença para tratamento de saúde',
   'Licença capacitação',
   'Licença para tratar de interesse particular',
-  'Licença amamentação'
+  'Licença amamentação',
+  'Vacância'
 ];
 
 window.abrirEditarTipoLicenca = (licenca_id) => {
