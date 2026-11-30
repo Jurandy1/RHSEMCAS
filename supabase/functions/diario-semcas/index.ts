@@ -39,6 +39,17 @@ const RE_ATO = new RegExp(
   'g',
 )
 
+// Cancelamento de uma nomeação já publicada. No fluxo do RH ele tem o mesmo
+// efeito operacional de uma saída, mas a interface o identifica pelo título
+// como "Nomeação sem efeito" para não confundir com exoneração.
+const RE_NOMEACAO_SEM_EFEITO = new RegExp(
+  String.raw`\bTornar\s+sem\s+efeito\s+(?:a\s+)?Nomea[çc][ãa]o\s+de\s+` +
+  NOME + String.raw`\s*,`,
+  'gi',
+)
+
+const RE_PROXIMO_ATO = /\b(?:Nomear|Promover|Exonerar|Tornar\s+sem\s+efeito\s+(?:a\s+)?Nomea[çc][ãa]o)\b/i
+
 function htmlParaTexto(html: string): string {
   return (html || '')
     .replace(/<br\s*\/?>/gi, ' ')
@@ -83,13 +94,13 @@ function extrairAtos(materia: any, edicao: any) {
   }
 
   const atos: any[] = []
-  for (const m of texto.matchAll(RE_ATO)) {
+  const adicionarAto = (indice: number, tamanho: number, acao: string, nome: string) => {
     // Recorta só este ato (até o próximo verbo ou ~700 caracteres)
-    const resto = texto.slice(m.index! + m[0].length, m.index! + m[0].length + 700)
-    const prox = resto.search(/\b(Nomear|NOMEAR|Promover|PROMOVER|Exonerar|EXONERAR)\b/)
-    const trecho = prox > 0 ? resto.slice(0, prox) : resto
+    const resto = texto.slice(indice + tamanho, indice + tamanho + 700)
+    const prox = resto.search(RE_PROXIMO_ATO)
+    const trecho = prox >= 0 ? resto.slice(0, prox) : resto
     // Ato em lote: a SEMCAS tem que aparecer no trecho do próprio ato
-    if (!citaSemcas(trecho) && !citaSemcas(titulo)) continue
+    if (!citaSemcas(trecho) && !citaSemcas(titulo)) return
 
     const cargo =
       trecho.match(/(?:para\s+(?:exercer\s+)?o\s+cargo|para\s+o\s+cargo|ao\s+cargo|d[oa]\s+cargo|cargo)\s+(?:efetivo\s+|em\s+comiss[ãa]o\s+)?de?\s*([^,.;]+)/i)?.[1] ||
@@ -99,12 +110,25 @@ function extrairAtos(materia: any, edicao: any) {
     const simb = trecho.match(/simbologia\s+(DA[IES]-\d+)/i)?.[1]?.toUpperCase() || null
     atos.push({
       id: `${materia.id}-${atos.length}`,
-      acao: /^nomear/i.test(m[1]) ? 'nomeacao' : (/^promover/i.test(m[1]) ? 'promocao' : 'exoneracao'),
-      nome: m[2].replace(/\s+/g, ' ').trim(),
+      acao,
+      nome: nome.replace(/\s+/g, ' ').trim(),
       cargo: cargo ? cargo.replace(/\s+/g, ' ').trim() : null,
       simbologia: simb,
       ...base,
     })
+  }
+
+  for (const m of texto.matchAll(RE_NOMEACAO_SEM_EFEITO)) {
+    adicionarAto(m.index!, m[0].length, 'exoneracao', m[1])
+  }
+
+  for (const m of texto.matchAll(RE_ATO)) {
+    adicionarAto(
+      m.index!,
+      m[0].length,
+      /^nomear/i.test(m[1]) ? 'nomeacao' : (/^promover/i.test(m[1]) ? 'promocao' : 'exoneracao'),
+      m[2],
+    )
   }
 
   // Ato da SEMCAS com nome fora do padrão (ex.: lista em tabela): avisa mesmo assim

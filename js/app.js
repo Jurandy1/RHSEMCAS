@@ -12960,20 +12960,24 @@ function abrirModalDiarioSemcas(atos) {
   const lista = _diarioExibindo;
   const nNom = lista.filter((a) => a.acao === 'nomeacao').length;
   const nPro = lista.filter((a) => a.acao === 'promocao').length;
-  const nExo = lista.filter((a) => a.acao === 'exoneracao').length;
+  const nSemEfeito = lista.filter(diarioEhNomeacaoSemEfeito).length;
+  const nExo = lista.filter((a) => a.acao === 'exoneracao' && !diarioEhNomeacaoSemEfeito(a)).length;
   const partes = [];
   if (nNom) partes.push(`${nNom} ${nNom === 1 ? 'nomeação' : 'nomeações'}`);
   if (nPro) partes.push(`${nPro} ${nPro === 1 ? 'promoção' : 'promoções'}`);
+  if (nSemEfeito) partes.push(`${nSemEfeito} ${nSemEfeito === 1 ? 'nomeação sem efeito' : 'nomeações sem efeito'}`);
   if (nExo) partes.push(`${nExo} ${nExo === 1 ? 'exoneração' : 'exonerações'}`);
   const edicoes = [...new Set(lista.map((a) => `${a.edicao} (${fmtDataBr(a.data_publicacao)})`))].join(', ');
   $('diario-semcas-intro').textContent =
     `Publicado no Diário Oficial: ${partes.join(' e ')} envolvendo a SEMCAS — ${edicoes}.`;
   $('tbody-diario-semcas').innerHTML = lista.map((a) => {
-    const tipo = a.acao === 'nomeacao'
+    const tipo = diarioEhNomeacaoSemEfeito(a)
+      ? '<span class="badge badge-exoneracao"><i class="fa-solid fa-ban"></i> Nomeação sem efeito</span>'
+      : (a.acao === 'nomeacao'
       ? '<span class="badge badge-nomeacao"><i class="fa-solid fa-user-plus"></i> Nomeação</span>'
       : (a.acao === 'promocao'
         ? '<span class="badge badge-promocao"><i class="fa-solid fa-arrow-trend-up"></i> Promoção</span>'
-        : '<span class="badge badge-exoneracao"><i class="fa-solid fa-user-minus"></i> Exoneração</span>');
+        : '<span class="badge badge-exoneracao"><i class="fa-solid fa-user-minus"></i> Exoneração</span>'));
     const cargo = a.cargo
       ? `${htmlEscape(a.cargo)}${a.simbologia ? ` <small style="color:var(--color-text-muted)">(${htmlEscape(a.simbologia)})</small>` : ''}`
       : '<span style="color:var(--color-text-muted)">ver ato</span>';
@@ -13035,7 +13039,14 @@ const DIARIO_POR_PAGINA = 10;
 const diarioPag = { page: 1, total: 0 };
 let _diarioCargaSeq = 0;
 
-function diarioTipoInfo(acao) {
+function diarioEhNomeacaoSemEfeito(evento) {
+  return /tornar\s+sem\s+efeito.*nomea/i.test(diarioNormalizar(evento?.titulo));
+}
+
+function diarioTipoInfo(acao, titulo = '') {
+  if (diarioEhNomeacaoSemEfeito({ titulo })) {
+    return { label: 'Nomeação sem efeito', icon: 'fa-solid fa-ban', classe: 'badge-exoneracao' };
+  }
   return {
     nomeacao: { label: 'Nomeação', icon: 'fa-solid fa-user-plus', classe: 'badge-nomeacao' },
     promocao: { label: 'Promoção', icon: 'fa-solid fa-arrow-trend-up', classe: 'badge-promocao' },
@@ -13247,7 +13258,8 @@ function diarioAcoesHtml(e) {
   } else if (e.acao === 'promocao' && temCadastro) {
     botoes.push(`<button type="button" class="btn-primary" onclick="diarioAbrirPromocao(${e.id})"><i class="fa-solid fa-arrow-trend-up"></i> Promover</button>`);
   } else if (e.acao === 'exoneracao' && temCadastro && ativo) {
-    botoes.push(`<button type="button" class="btn-primary" style="background:var(--gov-red)" onclick="diarioExonerar(${e.id})"><i class="fa-solid fa-user-slash"></i> Exonerar</button>`);
+    const semEfeito = diarioEhNomeacaoSemEfeito(e);
+    botoes.push(`<button type="button" class="btn-primary" style="background:var(--gov-red)" onclick="diarioExonerar(${e.id})"><i class="fa-solid ${semEfeito ? 'fa-ban' : 'fa-user-slash'}"></i> ${semEfeito ? 'Retirar do quadro' : 'Exonerar'}</button>`);
   }
   return botoes.join('');
 }
@@ -13265,7 +13277,7 @@ function diarioRenderTabela(lista) {
       ? (e.acao === 'exoneracao'
         ? { label: 'Saída do cargo', icon: 'fa-solid fa-briefcase', classe: 'badge-movimentacao' }
         : { label: 'Novo cargo', icon: 'fa-solid fa-right-left', classe: 'badge-movimentacao' })
-      : diarioTipoInfo(e.acao);
+      : diarioTipoInfo(e.acao, e.titulo);
     const dadosCargo = diarioSepararCargoSimbologia(e);
     const cadastro = e.funcionario_id
       ? `<div class="diario-servidor-match"><strong><i class="fa-solid fa-circle-check"></i> ${htmlEscape(e.funcionario_nome || e.nome || 'Servidor')}</strong><small>${htmlEscape(e.funcionario_matricula ? `Matrícula ${e.funcionario_matricula}` : 'Sem matrícula')}${e.funcionario_ativo === false ? ' · inativo' : ''}</small></div>`
