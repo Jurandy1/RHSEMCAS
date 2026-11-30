@@ -3734,3 +3734,30 @@
 .cc-pag-atual { font-weight: 700; color: var(--cc-navy); padding: 0 4px; white-space: nowrap; }
 @media (max-width: 760px) { .cc-paginacao { justify-content: center; text-align: center; } .cc-pag-nav { justify-content: center; width: 100%; } .cc-pag-info { width: 100%; } }
 .cc-sem-simb { color: var(--cc-muted); font-weight: 500; }
+
+/* ============================================================
+   Computador: a página inteira rola (e não só a .content-area),
+   para o "Salvar página inteira" do Firefox (Ctrl+Shift+S)
+   capturar todo o conteúdo da tela. Barra gov, menu lateral e
+   topbar ficam fixos com position: sticky. Celular segue igual.
+   ============================================================ */
+@media screen and (min-width: 769px) {
+  html, body { height: auto; max-height: none; overflow: visible; }
+  body { min-height: 100vh; }
+  .gov-top-bar { position: sticky; top: 0; }
+  .app { overflow: visible; min-height: calc(100vh - var(--govbar-h)); }
+  .sidebar {
+    position: sticky;
+    top: var(--govbar-h);
+    height: calc(100vh - var(--govbar-h));
+    align-self: flex-start;
+  }
+  .main { overflow: visible; overflow-x: clip; }
+  .topbar { position: sticky; top: var(--govbar-h); z-index: 50; }
+  .content-area {
+    position: static;
+    overflow: visible;
+    flex: 1;
+    overscroll-behavior: auto;
+  }
+}

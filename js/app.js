@@ -1526,6 +1526,7 @@ function navigate() {
 
   const area = document.querySelector('.content-area');
   if (area) area.scrollTop = 0;
+  window.scrollTo(0, 0);
 
   def.render(resto);
 }
@@ -6313,6 +6314,7 @@ window.irPaginaRemuneracoes = function irPaginaRemuneracoes(p) {
   renderTabelaRemuneracoes();
   const area = document.querySelector('.content-area');
   if (area) area.scrollTop = 0;
+  window.scrollTo(0, 0);
 };
 
 window.mudarPageSizeRemuneracoes = function mudarPageSizeRemuneracoes(v) {
@@ -12535,6 +12537,7 @@ window.licIrPagina = function licIrPagina(p) {
   if (window._licencasCache) renderTabelaLicencas(window._licencasCache);
   const area = document.querySelector('.content-area');
   if (area) area.scrollTop = 0;
+  window.scrollTo(0, 0);
 };
 
 window.licMudarPageSize = function licMudarPageSize(v) {
