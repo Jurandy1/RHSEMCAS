@@ -680,6 +680,8 @@ const LOG_LABELS_LICENCA = {
 const LOG_LABELS_CEDENCIA = {
   tipo: 'Tipo',
   orgao_destino_origem: 'Órgão',
+  data_inicio: 'Início',
+  data_fim: 'Fim',
   observacao: 'Observação',
   lotacao: 'Lotação',
 };
@@ -1262,7 +1264,7 @@ async function gsGarantirCache() {
     }
     // Cedidos/Recebidos também entram na busca global (muitas vezes não estão em v_funcionarios_atual)
     try {
-      const { data: ceds } = await sb.from('v_cedencias_atuais')
+      const { data: ceds } = await sb.from('v_cedencias_periodos_atuais')
         .select('funcionario_id, nome, matricula, tipo, orgao_destino_origem')
         .limit(2000);
       for (const c of ceds || []) {
@@ -1730,7 +1732,7 @@ async function carregarMovimentacoesPainel() {
     sb.from('v_diario_oficial_eventos').select('*')
       .order('data_publicacao', { ascending: false }).order('id', { ascending: false }).limit(60)
       .then((r) => r).catch(() => ({ data: [] })),
-    sb.from('v_cedencias_atuais').select('*')
+    sb.from('v_cedencias_periodos_atuais').select('*')
       .order('created_at', { ascending: false }).limit(8)
       .then((r) => r).catch(() => ({ data: [] })),
     sb.from('funcionario_lotacao').select('funcionario_id, lotacao_id, data_inicio')
@@ -2387,7 +2389,7 @@ async function buscarFuncionariosRpc({ paginar = true } = {}) {
       const t = termo.replace(/%/g, '').trim();
       const safe = t.replace(/[,.()]/g, ' ').replace(/\s+/g, ' ').trim();
       if (safe.length < 2) return { rows, total: totalBase };
-      const { data: ceds } = await sb.from('v_cedencias_atuais')
+      const { data: ceds } = await sb.from('v_cedencias_periodos_atuais')
         .select('funcionario_id, nome, matricula, tipo, orgao_destino_origem')
         .or(`nome.ilike.%${safe}%,matricula.ilike.%${safe}%`)
         .limit(100);
@@ -3127,6 +3129,8 @@ window.abrirModalAddFuncionario = () => {
   if ($('add-outra-secretaria')) $('add-outra-secretaria').checked = false;
   if ($('add-orgao-origem')) $('add-orgao-origem').value = '';
   if ($('add-orgao-origem-wrap')) $('add-orgao-origem-wrap').style.display = 'none';
+  if ($('add-data-cessao')) $('add-data-cessao').value = '';
+  if ($('add-data-cessao-wrap')) $('add-data-cessao-wrap').style.display = 'none';
   popularSelectSimbologia('add-simbologia');
   
   $('add-vinculo').innerHTML = '<option value="">Selecione...</option>' + vinculosDisponiveis().map(v => `<option value="${v.id}">${htmlEscape(v.categoria)}</option>`).join('');
@@ -3646,8 +3650,14 @@ $('edit-vinculo').addEventListener('change', () => window.onVinculoChangeTerceir
 window.addToggleOutraSecretaria = function addToggleOutraSecretaria() {
   const on = !!$('add-outra-secretaria')?.checked;
   const wrap = $('add-orgao-origem-wrap');
+  const dataWrap = $('add-data-cessao-wrap');
   if (wrap) wrap.style.display = on ? '' : 'none';
+  if (dataWrap) dataWrap.style.display = on ? '' : 'none';
+  if (on && $('add-data-cessao') && !$('add-data-cessao').value) {
+    $('add-data-cessao').value = $('add-admissao')?.value || new Date().toISOString().slice(0, 10);
+  }
   if (!on && $('add-orgao-origem')) $('add-orgao-origem').value = '';
+  if (!on && $('add-data-cessao')) $('add-data-cessao').value = '';
 };
 
 $('btn-salvar-add').onclick = async () => {
@@ -3670,8 +3680,12 @@ $('btn-salvar-add').onclick = async () => {
 
   const outraSec = !!$('add-outra-secretaria')?.checked;
   const orgaoOrigem = ($('add-orgao-origem')?.value || '').trim();
+  const dataCessao = $('add-data-cessao')?.value || '';
   if (outraSec && !orgaoOrigem) {
     return showToast('Informe o órgão de origem (outra secretaria).', 'warning');
+  }
+  if (outraSec && !dataCessao) {
+    return showToast('Informe a data de início da cessão.', 'warning');
   }
 
   const cpfVal = $('add-cpf').value.trim();
@@ -3766,7 +3780,7 @@ $('btn-salvar-add').onclick = async () => {
       tipo: 'RECEBIDO',
       orgao_destino_origem: orgaoOrigem,
       observacao: `CEDIDO DA ${orgaoOrigem.toUpperCase()}`,
-      data_inicio: $('add-admissao').value || new Date().toISOString().slice(0, 10),
+      data_inicio: dataCessao,
       ativo: true
     }]);
     if (cedErr) {
@@ -3775,6 +3789,7 @@ $('btn-salvar-add').onclick = async () => {
       await registrarLog('CADASTRO DE CEDÊNCIA', funcData.id, nome, {
         tipo: 'RECEBIDO',
         orgao: orgaoOrigem,
+        data_inicio: dataCessao,
         via: 'adicionar_funcionario'
       });
     }
@@ -7618,7 +7633,7 @@ window.giapPuxarNomeApi = async function giapPuxarNomeApi() {
         if (rh.nome) nomeBusca = rh.nome;
       }
       if (!matricula && nomeBusca) {
-        const { data: ceds } = await sb.from('v_cedencias_atuais')
+        const { data: ceds } = await sb.from('v_cedencias_periodos_atuais')
           .select('matricula, nome')
           .limit(3000);
         const hit = (ceds || []).find((c) => giapNomesCompativeis(c.nome, nomeBusca));
@@ -7720,7 +7735,7 @@ async function giapGarantirMapaRh(force = false) {
     })(),
     (async () => {
       try {
-        const { data } = await sb.from('v_cedencias_atuais')
+        const { data } = await sb.from('v_cedencias_periodos_atuais')
           .select('funcionario_id, matricula')
           .limit(3000);
         return data || [];
@@ -8144,7 +8159,7 @@ async function giapLimparFolhaNaoSemcas() {
   try {
     const matsManter = new Set();
     try {
-      const { data: ceds } = await sb.from('v_cedencias_atuais')
+      const { data: ceds } = await sb.from('v_cedencias_periodos_atuais')
         .select('matricula')
         .limit(3000);
       for (const c of ceds || []) {
@@ -9455,7 +9470,7 @@ window.giapPuxarCedidos = async function giapPuxarCedidos() {
 
   let lista = [];
   try {
-    const { data, error } = await sb.from('v_cedencias_atuais')
+    const { data, error } = await sb.from('v_cedencias_periodos_atuais')
       .select('funcionario_id, nome, matricula, tipo, orgao_destino_origem')
       .limit(3000);
     if (error) throw error;
@@ -13770,7 +13785,7 @@ rotas.cedidos = { titulo: 'Cedidos e Recebidos', bread: 'Cessão e Recebimento',
 const _cedFiltros = { busca: '', tipo: '', orgao: '' };
 
 async function renderCedidos() {
-  const kpis = await handleErr(await sb.from('v_cedencias_kpis').select('*').single(), 'KPIs cedidos');
+  const kpis = await handleErr(await sb.from('v_cedencias_periodos_kpis').select('*').single(), 'KPIs cedidos');
   if (kpis) {
     $('cedidos-kpis').innerHTML = [
       ['Total Registrados',    kpis.total_registros || 0, 'Cessões e recebimentos', 'var(--gov-blue-primary)'],
@@ -13787,10 +13802,10 @@ async function renderCedidos() {
 }
 
 async function carregarTabelaCedidos() {
-  const { data, error } = await fetchTudo('v_cedencias_atuais', '*', 'created_at', { asc: false, idCol: 'id' });
+  const { data, error } = await fetchTudo('v_cedencias_periodos_atuais', '*', 'created_at', { asc: false, idCol: 'id' });
   if (error) {
     // View pode não ter `id` como desempate — tenta sem
-    const r2 = await sb.from('v_cedencias_atuais').select('*').order('created_at', { ascending: false }).range(0, 9999);
+    const r2 = await sb.from('v_cedencias_periodos_atuais').select('*').order('created_at', { ascending: false }).range(0, 9999);
     if (r2.error) {
       showToast('Erro ao carregar cedências: ' + r2.error.message, 'error');
       return;
@@ -13852,9 +13867,12 @@ function renderTabelaCedidos() {
           <div style="font-size:12px;font-weight:600">${htmlEscape(c.lotacao_nome||'S/Lotação')}</div>
           <div style="font-size:11px;color:var(--color-text-sec)">${htmlEscape(c.vinculo||'-')}</div>
         </td>
-        <td style="font-size:12px;color:var(--color-text-muted)">${c.data_inicio ? fmtDt(c.data_inicio) : fmtDt(c.created_at)}</td>
+        <td style="font-size:12px;color:var(--color-text-muted)">
+          <div><strong>Início:</strong> ${fmtDt(c.data_inicio || c.created_at)}</div>
+          <div><strong>Fim:</strong> ${c.data_fim ? fmtDt(c.data_fim) : 'Em aberto'}</div>
+        </td>
         <td style="text-align:center">
-          <button class="btn-icon" style="color:var(--gov-blue-primary)" title="Editar" onclick="editarCedencia(${c.id})"><i class="fa-solid fa-pen"></i></button>
+          <button class="btn btn-outline" style="padding:6px 9px;color:var(--gov-blue-primary)" title="Editar registro" onclick="editarCedencia(${c.id})"><i class="fa-solid fa-pen"></i> Editar</button>
           <button class="btn-icon" style="color:var(--gov-red)" title="Excluir" onclick="excluirCedencia(${c.id})"><i class="fa-solid fa-trash-can"></i></button>
         </td>
       </tr>
@@ -13907,15 +13925,19 @@ window.cedidoAtualizarCamposTipo = function cedidoAtualizarCamposTipo() {
 };
 
 window.editarCedencia = async (id) => {
-  const { data } = await sb.from('funcionario_cedencias').select('*, funcionarios(nome, matricula)').eq('id', id).single();
-  if (!data) return;
+  const { data, error } = await sb.from('funcionario_cedencias').select('*, funcionarios(nome, matricula)').eq('id', id).single();
+  if (error || !data) return showToast('Não foi possível abrir este registro para edição: ' + (error?.message || 'registro não encontrado'), 'error');
   await abrirModalCedido();
   window._cedAbrirToken = (window._cedAbrirToken || 0) + 1;
   $('cedido-func-id').value = data.funcionario_id;
   $('cedido-func-nome-container').innerHTML = `<label class="form-label">Servidor *</label><input type="text" class="form-control" value="${htmlEscape(data.funcionarios?.nome || '')}" disabled>`;
   $('cedido-tipo').value = data.tipo;
   $('cedido-orgao').value = data.orgao_destino_origem || '';
+  $('cedido-data-inicio').value = data.data_inicio ? String(data.data_inicio).slice(0, 10) : '';
+  $('cedido-data-fim').value = data.data_fim ? String(data.data_fim).slice(0, 10) : '';
   $('cedido-obs').value = data.observacao || '';
+  if ($('cedido-modal-title')) $('cedido-modal-title').innerHTML = '<i class="fa-solid fa-pen"></i> Editar Cessão / Recebimento';
+  if ($('btn-salvar-cedencia')) $('btn-salvar-cedencia').textContent = 'Salvar alterações';
   cedidoAtualizarCamposTipo();
 
   // Lotação atual do servidor no organograma
@@ -13937,6 +13959,8 @@ window.editarCedencia = async (id) => {
   state._cedEditAntes = {
     tipo: data.tipo || '',
     orgao_destino_origem: data.orgao_destino_origem || '',
+    data_inicio: data.data_inicio || '',
+    data_fim: data.data_fim || '',
     observacao: data.observacao || '',
     lotacao: lotNome,
   };
@@ -13969,8 +13993,12 @@ window.excluirCedencia = async (id) => {
 window.abrirModalCedido = async () => {
   $('cedido-func-id').value = '';
   $('cedido-orgao').value = '';
+  $('cedido-data-inicio').value = new Date().toISOString().slice(0, 10);
+  $('cedido-data-fim').value = '';
   $('cedido-obs').value = '';
   if ($('cedido-tipo')) $('cedido-tipo').value = 'CEDIDO';
+  if ($('cedido-modal-title')) $('cedido-modal-title').innerHTML = '<i class="fa-solid fa-arrows-left-right"></i> Registrar Cessão / Recebimento';
+  if ($('btn-salvar-cedencia')) $('btn-salvar-cedencia').textContent = 'Salvar registro';
   if (!state.lotacoes?.length) await carregarLotacoesParaArvore();
   cedidoPopularLotacoes('');
   cedidoAtualizarCamposTipo();
@@ -14029,6 +14057,12 @@ window.salvarCedencia = async () => {
   const tipo = $('cedido-tipo').value;
   const orgao = ($('cedido-orgao').value || '').trim();
   if (!orgao) return showToast('Preencha o órgão de origem/destino', 'warning');
+  const dataInicio = $('cedido-data-inicio')?.value || '';
+  const dataFim = $('cedido-data-fim')?.value || '';
+  if (!dataInicio) return showToast('Informe a data de início.', 'warning');
+  if (dataFim && dataFim < dataInicio) {
+    return showToast('A data de fim não pode ser anterior à data de início.', 'warning');
+  }
   const lotacaoId = $('cedido-lotacao')?.value ? Number($('cedido-lotacao').value) : null;
   if (tipo === 'RECEBIDO' && !lotacaoId) {
     return showToast('Selecione a lotação SEMCAS no organograma para o RECEBIDO.', 'warning');
@@ -14040,6 +14074,9 @@ window.salvarCedencia = async () => {
   const payload = {
     tipo,
     orgao_destino_origem: orgao,
+    data_inicio: dataInicio,
+    data_fim: dataFim || null,
+    ativo: !dataFim || dataFim >= new Date().toISOString().slice(0, 10),
     observacao: $('cedido-obs').value || null,
   };
 
@@ -14051,14 +14088,12 @@ window.salvarCedencia = async () => {
     error = res.error;
   } else {
     payload.funcionario_id = Number(fId);
-    payload.data_inicio = new Date().toISOString().split('T')[0];
-    payload.ativo = true;
     const res = await sb.from('funcionario_cedencias').insert([payload]);
     error = res.error;
   }
 
   // Ajusta lotação no organograma
-  if (!error) {
+  if (!error && payload.ativo) {
     let destLot = lotacaoId;
     if (!destLot && tipo === 'CEDIDO' && !editId) {
       const { data: lotData } = await sb.from('lotacoes')
@@ -14080,13 +14115,13 @@ window.salvarCedencia = async () => {
       });
       if (trfError) {
         await sb.from('funcionario_lotacao')
-          .update({ ativo: false, data_fim: new Date().toISOString().slice(0, 10) })
+          .update({ ativo: false, data_fim: dataInicio })
           .eq('funcionario_id', Number(fId))
           .eq('ativo', true);
         const { error: insLotErr } = await sb.from('funcionario_lotacao').insert([{
           funcionario_id: Number(fId),
           lotacao_id: destLot,
-          data_inicio: new Date().toISOString().slice(0, 10),
+          data_inicio: dataInicio,
           ativo: true,
           observacao: motivoLot
         }]);
@@ -14107,6 +14142,8 @@ window.salvarCedencia = async () => {
       const depois = {
         tipo,
         orgao_destino_origem: orgao || '',
+        data_inicio: dataInicio,
+        data_fim: dataFim || '',
         observacao: payload.observacao || '',
         lotacao: lotNome || (state._cedEditAntes?.lotacao || ''),
       };
@@ -14124,6 +14161,8 @@ window.salvarCedencia = async () => {
         cedencia_id: null,
         tipo,
         orgao,
+        data_inicio: dataInicio,
+        data_fim: dataFim || null,
         lotacao_id: lotacaoId || null
       });
     }
