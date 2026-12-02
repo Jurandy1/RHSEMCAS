@@ -4549,6 +4549,18 @@ async function fpCarregarSrvHorarios() {
   data.forEach(r => _fpSrvHor.set(Number(r.funcionario_id), [r.entrada1 || '', r.saida1 || '', r.entrada2 || '', r.saida2 || '']));
 }
 
+// Hora Extra (aba Hora Extra): funcionario_id de quem sai com a coluna de hora extra na folha
+const _fpHoraExtra = new Set();
+let _fpHoraExtraTabelaOk = true;
+
+async function fpCarregarHoraExtra() {
+  const { data, error } = await sb.from('folha_ponto_hora_extra').select('funcionario_id');
+  _fpHoraExtraTabelaOk = !error;
+  if (error) { console.warn('folha_ponto_hora_extra:', error.message); return; }
+  _fpHoraExtra.clear();
+  data.forEach(r => _fpHoraExtra.add(Number(r.funcionario_id)));
+}
+
 async function fpCarregarCargoHorarios() {
   const { data, error } = await sb.from('folha_ponto_funcao_horario').select('funcao, vinculo, horario');
   _fpCargoHorTabelaOk = !error;
@@ -4718,7 +4730,7 @@ async function renderFolhaPonto() {
       input: $('fp-srv-busca'), lista: $('fp-srv-lista'),
       fonte: () => _fpServidores,
       texto: s => `${s.nome} ${s.matricula || ''} ${s.funcao || ''} ${s.lotacao_nome || ''} ${s.vinculo || ''}`,
-      html: s => `<strong>${htmlEscape(s.nome)}</strong><small>${htmlEscape(
+      html: s => `<strong>${htmlEscape(s.nome)}</strong>${_fpHoraExtra.has(Number(s.funcionario_id)) ? '<span class="fp-hor-tag">Hora extra</span>' : ''}<small>${htmlEscape(
         [s.matricula ? `Mat. ${s.matricula}` : 'Sem matrícula', s.vinculo, s.funcao, s.lotacao_nome].filter(Boolean).join(' · '))}</small>`,
       aoEscolher: fpSelecionarServidor,
     });
@@ -4776,6 +4788,7 @@ async function renderFolhaPonto() {
       fetchTudo('funcionarios', 'id, cargo', 'id'),
       fpCarregarCargoHorarios(),
       fpCarregarSrvHorarios(),
+      fpCarregarHoraExtra(),
     ]);
     if (!error && data && data.length > 0) {
       _fpServidores = data;
@@ -4796,6 +4809,7 @@ async function renderFolhaPonto() {
     if (inp) inp.placeholder = `Buscar entre ${_fpServidores.length} servidores por nome, matrícula, função ou unidade…`;
     if ($('fp-tab-horarios')?.classList.contains('active')) fpRenderHorarios();
     if ($('fp-tab-srvhor')?.classList.contains('active')) fpRenderSrvHor();
+    if ($('fp-tab-horaextra')?.classList.contains('active')) fpRenderHoraExtra();
   }
 
   fpRenderFeriados();
@@ -4852,26 +4866,41 @@ function fpPreencherPagina(page, dados) {
   });
 }
 
-function fpLinhasDias(mm, aa) {
+function fpLinhasDias(mm, aa, comHE = false) {
   const diasNoMes = new Date(Number(aa), Number(mm), 0).getDate();
   const ferMap = new Map(fpGetHolidays(parseInt(aa)).map(h => [h.date, h.nome]));
-  const vazias = '<td contenteditable="true"></td>'.repeat(8) + '<td contenteditable="true" class="fp-g-he"></td>';
+  const n = comHE ? 9 : 8;
+  const vazias = '<td contenteditable="true"></td>'.repeat(8) + (comHE ? '<td contenteditable="true" class="fp-g-he"></td>' : '');
   let html = '';
   for (let i = 1; i <= 31; i++) {
     if (i > diasNoMes) {
-      html += '<tr><td class="fp-g-dia">—</td><td colspan="9" class="fp-g-inexiste"></td></tr>';
+      html += `<tr><td class="fp-g-dia">—</td><td colspan="${n}" class="fp-g-inexiste"></td></tr>`;
       continue;
     }
     const iso = `${aa}-${String(mm).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
     const dow = new Date(Number(aa), Number(mm)-1, i).getDay();
     let resto = vazias;
     // Fim de semana tem prioridade: feriado no sábado/domingo sai só como SÁBADO/DOMINGO
-    if (dow === 6)            resto = '<td colspan="9" class="fp-g-fds">SÁBADO</td>';
-    else if (dow === 0)       resto = '<td colspan="9" class="fp-g-fds">DOMINGO</td>';
-    else if (ferMap.has(iso)) resto = `<td colspan="9" class="fp-g-feriado">FERIADO &#8226; ${htmlEscape(ferMap.get(iso))}</td>`;
+    if (dow === 6)            resto = `<td colspan="${n}" class="fp-g-fds">SÁBADO</td>`;
+    else if (dow === 0)       resto = `<td colspan="${n}" class="fp-g-fds">DOMINGO</td>`;
+    else if (ferMap.has(iso)) resto = `<td colspan="${n}" class="fp-g-feriado">FERIADO &#8226; ${htmlEscape(ferMap.get(iso))}</td>`;
     html += `<tr><td class="fp-g-dia">${i}</td>${resto}</tr>`;
   }
   return html;
+}
+
+// Monta a grade da página: com a coluna Hora Extra só para quem está na aba Hora Extra
+function fpMontarGrade(page, mm, aa, comHE) {
+  const grade = page.querySelector('.fp-b-grade');
+  if (!grade) return;
+  const larg = comHE ? 72.625 : 84.625;
+  const par = `<col style="width:calc(39 * var(--u))"><col style="width:calc(${larg} * var(--u))">`;
+  grade.querySelector('colgroup').innerHTML = '<col style="width:calc(30 * var(--u))">' + par.repeat(3) +
+    (comHE ? par + '<col>' : '<col style="width:calc(39 * var(--u))"><col>');
+  const cab = grade.querySelector('.fp-g-cab1');
+  cab.querySelector('.fp-g-he')?.remove();
+  if (comHE) cab.insertAdjacentHTML('beforeend', '<th rowspan="2" class="fp-g-he">Hora<br>Extra</th>');
+  grade.querySelector('tbody').innerHTML = fpLinhasDias(mm, aa, comHE);
 }
 
 function fpPreencherServidor() {
@@ -4888,7 +4917,7 @@ function fpPopularDias() {
   const mm = $('fp-mes')?.value  || String(new Date().getMonth()+1).padStart(2,'0');
   const aa = $('fp-ano')?.value  || String(new Date().getFullYear());
   fpPreencherPagina(paper, { mesano: `${mm}/${aa}` });
-  tbody.innerHTML = fpLinhasDias(mm, aa);
+  fpMontarGrade(paper, mm, aa, _fpSrvId != null && _fpHoraExtra.has(_fpSrvId));
 }
 
 function fpSwitchTab(tab, btn) {
@@ -4897,11 +4926,91 @@ function fpSwitchTab(tab, btn) {
   $(`fp-tab-${tab}`)?.classList.add('active');
   btn.classList.add('active');
   // Funções e Horários é só configuração; em Feriados a folha só aparece pelo botão de prévia
-  $('fp-paper-wrap').hidden = tab === 'horarios' || tab === 'srvhor' || (tab === 'feriados' && !_fpFerUi.previa);
+  $('fp-paper-wrap').hidden = tab === 'horarios' || tab === 'srvhor' || tab === 'horaextra' || (tab === 'feriados' && !_fpFerUi.previa);
   if (tab === 'feriados') fpRenderFeriados();
   if (tab === 'unidade')  fpIniciarAbaUnidade();
   if (tab === 'horarios') fpRenderHorarios();
   if (tab === 'srvhor')   fpRenderSrvHor();
+  if (tab === 'horaextra') fpRenderHoraExtra();
+}
+
+// --- Hora Extra ---
+function fpRenderHoraExtra() {
+  const aba = $('fp-tab-horaextra');
+  if (!aba) return;
+  if (!aba._fpOk) {
+    aba._fpOk = true;
+    fpCombo({
+      input: $('fp-he-busca'), lista: $('fp-he-lista'),
+      fonte: () => _fpServidores,
+      texto: s => `${s.nome} ${s.matricula || ''} ${s.funcao || ''} ${s.lotacao_nome || ''} ${s.vinculo || ''}`,
+      html: s => `<strong>${htmlEscape(s.nome)}</strong>${_fpHoraExtra.has(Number(s.funcionario_id)) ? '<span class="fp-hor-tag">Hora extra</span>' : ''}<small>${htmlEscape(
+        [s.matricula ? `Mat. ${s.matricula}` : 'Sem matrícula', s.vinculo, s.funcao, s.lotacao_nome].filter(Boolean).join(' · '))}</small>`,
+      aoEscolher: s => { $('fp-he-busca').value = ''; fpHeAdicionar(Number(s.funcionario_id)); },
+    });
+    $('fp-he-tbody').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-he-remover]');
+      if (btn) fpHeRemover(Number(btn.closest('tr').dataset.id));
+    });
+  }
+  $('fp-he-aviso').hidden = _fpHoraExtraTabelaOk;
+  fpHePintarLista();
+}
+
+function fpHeErroTabela(error) {
+  console.error(error);
+  showToast(['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error.code)
+    ? 'Crie a tabela de hora extra — rode sql/folha_ponto_hora_extra.sql no Supabase'
+    : 'Erro ao salvar a hora extra', 'error');
+}
+
+function fpHeDepoisDeMudar() {
+  fpHePintarLista();
+  fpPreencherServidor();
+  if (_fpUnidadesSel.size) fpRenderUnidadesSel();
+}
+
+async function fpHeAdicionar(id) {
+  const srv = _fpServidores.find(s => Number(s.funcionario_id) === id);
+  if (!srv) return;
+  if (_fpHoraExtra.has(id)) { showToast(`${giapNomeTitulo(srv.nome)} já está na lista de hora extra`, 'info'); return; }
+  const { error } = await sb.from('folha_ponto_hora_extra').upsert({ funcionario_id: id, updated_at: new Date().toISOString() }, { onConflict: 'funcionario_id' });
+  if (error) { fpHeErroTabela(error); return; }
+  _fpHoraExtraTabelaOk = true;
+  $('fp-he-aviso').hidden = true;
+  _fpHoraExtra.add(id);
+  fpHeDepoisDeMudar();
+  await registrarLog('HORA EXTRA NA FOLHA DE PONTO', id, srv.nome, { hora_extra: 'adicionado' });
+  showToast(`${giapNomeTitulo(srv.nome)} vai sair com a coluna de hora extra`, 'success');
+}
+
+async function fpHeRemover(id) {
+  const srv = _fpServidores.find(s => Number(s.funcionario_id) === id);
+  if (!_fpHoraExtra.has(id)) return;
+  if (!confirm(`Tirar ${srv?.nome || 'este servidor'} da hora extra? A folha dele volta a sair sem a coluna.`)) return;
+  const { error } = await sb.from('folha_ponto_hora_extra').delete().eq('funcionario_id', id);
+  if (error) { fpHeErroTabela(error); return; }
+  _fpHoraExtra.delete(id);
+  fpHeDepoisDeMudar();
+  await registrarLog('HORA EXTRA NA FOLHA DE PONTO', id, srv?.nome || String(id), { hora_extra: 'removido' });
+  showToast('Servidor tirado da hora extra', 'success');
+}
+
+function fpHePintarLista() {
+  const porId = new Map(_fpServidores.map(s => [Number(s.funcionario_id), s]));
+  const linhas = [..._fpHoraExtra].map(id => ({ id, s: porId.get(id) }))
+    .sort((a, b) => (a.s?.nome || '').localeCompare(b.s?.nome || '', 'pt-BR'));
+  const n = linhas.length;
+  $('fp-he-resumo').innerHTML = n
+    ? `<strong>${n}</strong> servidor${n === 1 ? '' : 'es'} com coluna de hora extra`
+    : 'Nenhum servidor ainda — todas as folhas saem sem a coluna de hora extra.';
+  $('fp-he-tbody').innerHTML = linhas.map(({ id, s }) => `<tr data-id="${id}">
+      <td><strong>${htmlEscape(s?.nome || `Servidor #${id} (sem folha)`)}</strong>${s?.matricula ? `<small>Mat. ${htmlEscape(s.matricula)}</small>` : ''}</td>
+      <td>${htmlEscape(s?.funcao || '—')}<small>${htmlEscape(s?.lotacao_nome || '')}</small></td>
+      <td>${htmlEscape(s?.vinculo || '—')}</td>
+      <td class="fp-sh-acoes-linha">
+        <button type="button" class="btn btn-outline fp-btn-xs" data-he-remover title="Tirar da hora extra"><i class="fa-solid fa-trash-can"></i> Remover</button>
+      </td></tr>`).join('');
 }
 
 // --- Horário Individual ---
@@ -5644,7 +5753,7 @@ function fpRenderUnidadesSel() {
         const busca = fpNorm(`${s.nome} ${s.matricula || ''} ${s.funcao || ''} ${s.vinculo || ''}`);
         return `<label class="fp-und-srv${marcado ? '' : ' fora'}" data-busca="${htmlEscape(busca)}">
           <input type="checkbox" data-id="${id}"${marcado ? ' checked' : ''}>
-          <span><span class="fp-und-srv-nome">${htmlEscape(s.nome)}${_fpSrvHor.has(id) ? '<span class="fp-hor-tag">Individual</span>' : fpTipoHorario(s) === 'dia_todo' ? '<span class="fp-hor-tag">Dia todo</span>' : ''}</span><span class="fp-und-srv-meta">${htmlEscape(meta)}</span></span>
+          <span><span class="fp-und-srv-nome">${htmlEscape(s.nome)}${_fpSrvHor.has(id) ? '<span class="fp-hor-tag">Individual</span>' : fpTipoHorario(s) === 'dia_todo' ? '<span class="fp-hor-tag">Dia todo</span>' : ''}${_fpHoraExtra.has(id) ? '<span class="fp-hor-tag">Hora extra</span>' : ''}</span><span class="fp-und-srv-meta">${htmlEscape(meta)}</span></span>
         </label>`;
       }).join('') || '<div class="fp-und-vazio">Nenhum servidor nesta unidade.</div>'}</div>
     </div>`).join('');
@@ -5732,7 +5841,6 @@ async function fpImprimirUnidade() {
 
   // Clona a folha da tela (mantém horário/datas digitados) para cada servidor
   const modelo = $('fp-paper');
-  const linhasDias = fpLinhasDias(mm, aa);
   const container = document.createElement('div');
   container.id = 'fp-print-lote';
 
@@ -5741,7 +5849,7 @@ async function fpImprimirUnidade() {
     pg.removeAttribute('id');
     pg.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
     fpPreencherPagina(pg, { ...fpDadosServidor(srv), mesano: `${mm}/${aa}` });
-    pg.querySelector('.fp-b-grade tbody').innerHTML = linhasDias;
+    fpMontarGrade(pg, mm, aa, _fpHoraExtra.has(Number(srv.funcionario_id)));
     container.appendChild(pg);
   });
 
