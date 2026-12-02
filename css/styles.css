@@ -2205,6 +2205,8 @@
     .fp-b-grade .fp-g-cab1 th:first-child { text-align: left; }
     .fp-b-grade .fp-g-cab2 th { height: calc(15 * var(--u)); }
     .fp-b-grade th.fp-g-cinza { background: #e0e0e0; }
+    .fp-b-grade th.fp-g-he { line-height: 1.05; font-size: calc(9.5 * var(--u)); }
+    .fp-b-grade tbody td.fp-g-he { text-align: center; }
     /* line-height 1: com 1.15 o conteúdo + bordas passa da altura da linha e a grade invade as assinaturas */
     .fp-b-grade tbody td {
       height: calc(13.632 * var(--u));

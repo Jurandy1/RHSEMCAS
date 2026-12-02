@@ -4855,20 +4855,20 @@ function fpPreencherPagina(page, dados) {
 function fpLinhasDias(mm, aa) {
   const diasNoMes = new Date(Number(aa), Number(mm), 0).getDate();
   const ferMap = new Map(fpGetHolidays(parseInt(aa)).map(h => [h.date, h.nome]));
-  const vazias = '<td contenteditable="true"></td>'.repeat(8);
+  const vazias = '<td contenteditable="true"></td>'.repeat(8) + '<td contenteditable="true" class="fp-g-he"></td>';
   let html = '';
   for (let i = 1; i <= 31; i++) {
     if (i > diasNoMes) {
-      html += '<tr><td class="fp-g-dia">—</td><td colspan="8" class="fp-g-inexiste"></td></tr>';
+      html += '<tr><td class="fp-g-dia">—</td><td colspan="9" class="fp-g-inexiste"></td></tr>';
       continue;
     }
     const iso = `${aa}-${String(mm).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
     const dow = new Date(Number(aa), Number(mm)-1, i).getDay();
     let resto = vazias;
     // Fim de semana tem prioridade: feriado no sábado/domingo sai só como SÁBADO/DOMINGO
-    if (dow === 6)            resto = '<td colspan="8" class="fp-g-fds">SÁBADO</td>';
-    else if (dow === 0)       resto = '<td colspan="8" class="fp-g-fds">DOMINGO</td>';
-    else if (ferMap.has(iso)) resto = `<td colspan="8" class="fp-g-feriado">FERIADO &#8226; ${htmlEscape(ferMap.get(iso))}</td>`;
+    if (dow === 6)            resto = '<td colspan="9" class="fp-g-fds">SÁBADO</td>';
+    else if (dow === 0)       resto = '<td colspan="9" class="fp-g-fds">DOMINGO</td>';
+    else if (ferMap.has(iso)) resto = `<td colspan="9" class="fp-g-feriado">FERIADO &#8226; ${htmlEscape(ferMap.get(iso))}</td>`;
     html += `<tr><td class="fp-g-dia">${i}</td>${resto}</tr>`;
   }
   return html;
