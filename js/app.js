@@ -6800,6 +6800,7 @@ function remunPopularFiltrosEKpis(all) {
     comparacoes.push(atual);
   }
   window._remunComparacoes = comparacoes;
+  window._remunPorFuncionario = porFuncionario;
   remunPopularFiltroVinculos(all);
   const kpis = $('remun-kpis');
   const comps = [...new Set(all.map((r) => r.competencia).filter(Boolean))].sort((a, b) => b - a);
@@ -7021,6 +7022,29 @@ function renderPaginacaoRemuneracoes(filtradoTotal, totalGeral) {
   });
 }
 
+// Filtro de competência: o salário daquele mês de cada servidor (não só de quem
+// tem esse mês como o mais recente), comparado com o mês anterior a ele.
+function remunLinhasDaCompetencia(comp) {
+  const out = [];
+  for (const rows of (window._remunPorFuncionario || new Map()).values()) {
+    const atualRow = rows.find((r) => Number(r.competencia) === comp);
+    if (!atualRow) continue;
+    const anterior = rows
+      .filter((r) => Number(r.competencia) < comp)
+      .sort((a, b) => Number(b.competencia) - Number(a.competencia))[0] || null;
+    const atual = { ...atualRow };
+    const liqAtual = Number(atual.liquido);
+    const liqAnterior = anterior?.liquido == null ? null : Number(anterior.liquido);
+    const variacaoPct = liqAnterior && Number.isFinite(liqAtual) ? ((liqAtual - liqAnterior) / liqAnterior) * 100 : null;
+    atual.liquido_anterior = liqAnterior;
+    atual.competencia_anterior = anterior?.competencia || null;
+    atual.variacao_pct = Number.isFinite(variacaoPct) ? variacaoPct : null;
+    atual.recebeu_menos = atual.variacao_pct != null && atual.variacao_pct < 0;
+    out.push(atual);
+  }
+  return out;
+}
+
 window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
   const tbody = $('tbody-remuneracoes');
   if (!tbody) return;
@@ -7033,7 +7057,7 @@ window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
 
   const situacao = $('remun-situacao')?.value || '';
   let lista = [...(window._remunComparacoes || [])];
-  if (compFiltro) lista = lista.filter((r) => Number(r.competencia) === compFiltro);
+  if (compFiltro) lista = remunLinhasDaCompetencia(compFiltro);
   if (lotToolbar) lista = lista.filter((r) => (r.lotacao_nome || '').trim() === lotToolbar);
   if (vinculosSelecionados.length) lista = lista.filter((r) => vinculosSelecionados.includes(r.vinculo || 'Não informado'));
   if (situacao === 'queda') lista = lista.filter((r) => r.recebeu_menos);
