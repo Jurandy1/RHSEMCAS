@@ -2738,6 +2738,147 @@ window.exportarRelatorioFuncionarios = exportarRelatorioFuncionarios;
 const _btnExportarFunc = $('btn-exportar-func');
 if (_btnExportarFunc) _btnExportarFunc.onclick = () => exportarRelatorioFuncionarios();
 
+// ─── Relatório Geral de Servidores (A4) com a filtragem atual ───────────────
+function relFuncFiltrosTexto() {
+  const f = state.filtros;
+  const vinc = f.vinculo_id ? state.vinculos.find(x => x.id == f.vinculo_id)?.categoria : '';
+  const lot = f.lotacao_id ? state.lotacoes.find(x => x.id == f.lotacao_id)?.nome : '';
+  const turno = f.turno_id ? state.turnos.find(x => x.id == f.turno_id)?.nome : '';
+  const funcoes = (f.funcoes || []).filter(Boolean);
+  return {
+    vinculo: vinc || 'Todos',
+    funcao: funcoes.length ? funcoes.join(', ') : 'Todas',
+    lotacao: lot || 'Todas',
+    turno: turno || 'Todos',
+    busca: (f.busca || '').trim(),
+  };
+}
+
+async function gerarRelatorioFuncionariosA4() {
+  const btn = $('btn-relatorio-func');
+  const rotulo = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try {
+    const resultado = await buscarFuncionariosRpc({ paginar: false });
+    const todos = resultado?.rows || [];
+    if (!todos.length) { showToast('Nenhum servidor na filtragem atual.', 'info'); return; }
+
+    const mapEx = {};
+    for (let i = 0; i < todos.length; i += 200) {
+      const ids = todos.slice(i, i + 200).map(d => d.funcionario_id);
+      const { data: extras } = await sb.from('funcionarios').select('id, matricula, data_admissao, foto_url').in('id', ids);
+      (extras || []).forEach(x => { mapEx[x.id] = x; });
+    }
+
+    const fmtDt = (d) => {
+      if (!d) return '–';
+      const x = new Date(String(d).slice(0, 10) + 'T00:00:00');
+      return Number.isNaN(x.getTime()) ? '–' : x.toLocaleDateString('pt-BR');
+    };
+    const hoje = new Date();
+    const filtros = relFuncFiltrosTexto();
+    const dataExtenso = hoje.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+    const pad = String(todos.length).length < 2 ? 2 : String(todos.length).length;
+    const vazio = (v) => htmlEscape(String(v || '').trim() || '–');
+
+    const linhas = todos.map((f, i) => {
+      const ex = mapEx[f.funcionario_id] || {};
+      const url = ex.foto_url ? urlPublicaFoto(ex.foto_url) : null;
+      const foto = url
+        ? `<img class="rf-foto" src="${htmlEscape(url)}" alt="">`
+        : '<span class="rf-foto rf-foto--vazia" aria-hidden="true"><i class="fa-solid fa-user"></i></span>';
+      return `<tr>
+        <td>${String(i + 1).padStart(pad, '0')}</td>
+        <td class="rf-c-foto">${foto}</td>
+        <td>${vazio(ex.matricula || f.matricula)}</td>
+        <td class="rf-c-nome">${htmlEscape(giapNomeTitulo(f.nome || ''))}</td>
+        <td>${vazio(f.vinculo)}</td>
+        <td>${vazio(f.funcao)}</td>
+        <td>${vazio(f.lotacao_nome)}</td>
+        <td class="rf-c-nowrap">${fmtDt(ex.data_admissao)}</td>
+        <td>${vazio(f.turno)}</td>
+      </tr>`;
+    }).join('');
+
+    const html = `
+      <div class="rf-folha">
+        <header class="rf-cab">
+          <img class="rf-brasao" src="img/brasao-sao-luis.png" alt="Brasão de São Luís">
+          <div class="rf-cab-txt">
+            <div class="rf-cab-pref">PREFEITURA DE SÃO LUÍS</div>
+            <div class="rf-cab-sec">SECRETARIA MUNICIPAL DA CRIANÇA E ASSISTÊNCIA SOCIAL - <strong>SEMCAS</strong></div>
+            <div class="rf-cab-coord">Coordenação de Recursos Humanos</div>
+          </div>
+        </header>
+        <div class="rf-titulo">RELATÓRIO GERAL DE SERVIDORES</div>
+        <div class="rf-filtros">
+          <div>
+            <p><b>Vínculo:</b> ${htmlEscape(filtros.vinculo)}</p>
+            <p><b>Função:</b> ${htmlEscape(filtros.funcao)}</p>
+            <p><b>Lotação:</b> ${htmlEscape(filtros.lotacao)}</p>
+            ${filtros.busca ? `<p><b>Busca:</b> ${htmlEscape(filtros.busca)}</p>` : ''}
+          </div>
+          <div>
+            <p><b>Turno:</b> ${htmlEscape(filtros.turno)}</p>
+            <p><b>Situação:</b> Ativos</p>
+            <p><b>Data de emissão:</b> ${hoje.toLocaleDateString('pt-BR')}</p>
+          </div>
+        </div>
+        <table class="rf-tabela">
+          <colgroup>
+            <col style="width:5%"><col style="width:8.5%"><col style="width:10.5%"><col style="width:17.5%">
+            <col style="width:12.5%"><col style="width:12.5%"><col style="width:12.5%"><col style="width:10.5%"><col style="width:10.5%">
+          </colgroup>
+          <thead><tr>
+            <th>Nº</th><th>FOTO</th><th>MATRÍCULA</th><th>NOME DO SERVIDOR</th><th>VÍNCULO</th>
+            <th>FUNÇÃO</th><th>LOTAÇÃO</th><th>ADMISSÃO</th><th>TURNO</th>
+          </tr></thead>
+          <tbody>${linhas}</tbody>
+        </table>
+        <div class="rf-fim">
+          <div class="rf-total">Total de servidores: ${todos.length.toLocaleString('pt-BR')}</div>
+          <div class="rf-local">São Luís – MA, ${htmlEscape(dataExtenso)}.</div>
+          <div class="rf-ass">
+            <div class="rf-ass-linha"></div>
+            <div>Coordenação de Recursos Humanos</div>
+            <div>SEMCAS</div>
+          </div>
+        </div>
+      </div>`;
+
+    document.getElementById('rf-print')?.remove();
+    const box = document.createElement('div');
+    box.id = 'rf-print';
+    box.innerHTML = html;
+    document.body.appendChild(box);
+    document.body.classList.add('rf-print');
+
+    // Fica oculto na tela: sem carregar antes, o Chrome imprime brasão e fotos em branco
+    // Lista grande (todas as páginas da filtragem) pode ter centenas de fotos: espera todas, até 90 s
+    const imgs = [...box.querySelectorAll('img')];
+    let prontas = 0;
+    const fotosTxt = () => { if (btn) btn.textContent = `Fotos ${prontas}/${imgs.length}…`; };
+    fotosTxt();
+    await Promise.race([
+      Promise.all(imgs.map(img => img.decode().catch(() => {}).finally(() => { prontas++; fotosTxt(); }))),
+      new Promise(r => setTimeout(r, 90000)),
+    ]);
+    if (prontas < imgs.length) showToast(`${imgs.length - prontas} foto(s) não carregaram a tempo e podem sair em branco.`, 'warning');
+    showToast(`${todos.length.toLocaleString('pt-BR')} servidor(es) no relatório — todas as páginas vão para a impressão.`, 'info');
+    window.print();
+    setTimeout(() => {
+      document.body.classList.remove('rf-print');
+      box.remove();
+    }, 800);
+  } catch (e) {
+    console.error(e);
+    showToast('Erro ao gerar o relatório: ' + (e.message || e), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = rotulo; }
+  }
+}
+window.gerarRelatorioFuncionariosA4 = gerarRelatorioFuncionariosA4;
+
 // Ícone do tipo de unidade: logomarca (CRAS, CREAS, Conselho Tutelar, Abrigo, Centro POP)
 // ou ícone Font Awesome para os demais tipos.
 function iconeTipoLocalHtml(nome) {

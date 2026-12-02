@@ -3898,3 +3898,69 @@
 .pnl-quadro-grid .pnl-kpi-ico { width: 30px; height: 30px; font-size: 14px; top: 10px; right: 10px; }
 .pnl-quadro-grid .pnl-kpi-lbl { font-size: 10.5px; }
 .pnl-row-3 .pnl-card-head h3 { font-size: 15px; }
+
+
+/* ─── Relatório Geral de Servidores (A4) — Funcionários ─────────────────── */
+#rf-print { display: none; }
+@page rf-a4 { size: A4 portrait; margin: 7mm; }
+@media print {
+  body.rf-print .app, body.rf-print .toast { display: none !important; }
+  body.rf-print #rf-print { display: block !important; page: rf-a4; }
+}
+#rf-print {
+  --rf-navy: #1b2f6b; --rf-azul: #23408e; --rf-claro: #c9d8f0; --rf-borda: #8a96ad;
+  font-family: "Open Sans", "Segoe UI", Arial, sans-serif; color: #111; background: #fff;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+#rf-print .rf-folha {
+  border: 1px solid #333; padding: 6mm 4.5mm 7mm;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+#rf-print .rf-cab { display: flex; align-items: center; gap: 8mm; padding: 0 4mm 4mm 14mm; border-bottom: 2.2px solid var(--rf-navy); }
+#rf-print .rf-brasao { height: 30mm; width: auto; flex: none; }
+#rf-print .rf-cab-txt { flex: 1; text-align: center; line-height: 1.25; }
+#rf-print .rf-cab-pref { font-size: 22pt; font-weight: 800; color: var(--rf-navy); letter-spacing: .3px; }
+#rf-print .rf-cab-sec { font-size: 11.5pt; color: #222; margin-top: 2mm; }
+#rf-print .rf-cab-sec strong { font-weight: 800; }
+#rf-print .rf-cab-coord { font-size: 15pt; font-weight: 700; color: var(--rf-azul); margin-top: 2mm; }
+#rf-print .rf-titulo {
+  margin: 6mm 2mm 6mm; padding: 2.5mm 0; background: var(--rf-claro); text-align: center;
+  font-size: 18.5pt; font-weight: 800; color: #14214a; letter-spacing: .2px;
+}
+#rf-print .rf-filtros {
+  display: grid; grid-template-columns: 1fr 1fr; margin: 0 2mm 8mm;
+  border: 1px solid var(--rf-borda); font-size: 11pt;
+}
+#rf-print .rf-filtros > div { padding: 1.6mm 4.5mm; }
+#rf-print .rf-filtros > div + div { border-left: 1px solid var(--rf-borda); }
+#rf-print .rf-filtros p { margin: .8mm 0; }
+#rf-print .rf-filtros b { font-weight: 700; margin-right: 1.5mm; }
+#rf-print .rf-tabela { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.6pt; }
+#rf-print .rf-tabela thead { display: table-header-group; }
+#rf-print .rf-tabela th {
+  background: var(--rf-azul); color: #fff; font-weight: 700; font-size: 8.6pt; text-align: center;
+  padding: 2.4mm .6mm; border: 1px solid var(--rf-azul); border-left-color: #fff; border-right-color: #fff;
+}
+#rf-print .rf-tabela th:first-child { border-left-color: var(--rf-azul); }
+#rf-print .rf-tabela th:last-child { border-right-color: var(--rf-azul); }
+#rf-print .rf-tabela td {
+  border: 1px solid var(--rf-borda); text-align: center; vertical-align: middle;
+  padding: 1.2mm 1mm; height: 15.5mm; line-height: 1.2; overflow-wrap: normal; hyphens: none;
+}
+#rf-print .rf-tabela td.rf-c-nowrap { white-space: nowrap; }
+#rf-print .rf-tabela td.rf-c-nome { text-align: left; padding-left: 2.2mm; }
+#rf-print .rf-tabela tr { break-inside: avoid; page-break-inside: avoid; }
+#rf-print .rf-foto {
+  display: inline-block; width: 12.5mm; height: 12.5mm; border-radius: 50%; object-fit: cover; vertical-align: middle;
+}
+#rf-print .rf-foto--vazia {
+  background: #e6e8ec; color: #a3a8b1; overflow: hidden; position: relative; font-size: 10mm; line-height: 1;
+}
+#rf-print .rf-foto--vazia i { position: absolute; left: 50%; bottom: -1.2mm; transform: translateX(-50%); }
+#rf-print .rf-fim { break-inside: avoid; page-break-inside: avoid; }
+#rf-print .rf-total {
+  margin-top: 10mm; background: var(--rf-claro); padding: 2.4mm 2.5mm; font-size: 12pt; font-weight: 700; color: #14214a;
+}
+#rf-print .rf-local { text-align: right; font-size: 12pt; margin: 5mm 3mm 0; }
+#rf-print .rf-ass { margin: 20mm auto 0; width: 82mm; text-align: center; font-size: 12pt; font-weight: 700; line-height: 1.5; }
+#rf-print .rf-ass-linha { border-top: 1px solid #333; margin-bottom: 2mm; }
