@@ -1761,12 +1761,98 @@
           <div>
             <div class="row-label" style="margin:0"><i class="fa-solid fa-brazilian-real-sign"></i> Remunerações</div>
             <small class="view-help" style="color:var(--color-text-muted)">
-              O que fazer aqui: confira os <strong>2 últimos salários</strong> do servidor (folha GIAP). Quando entra um mês novo, o mais antigo sai sozinho.
+              Envie a folha em CSV e confira quem <strong>recebeu menos que no mês anterior</strong>. O sistema mantém os 2 últimos salários de cada servidor.
             </small>
           </div>
-          <button type="button" class="btn-secondary" onclick="sincronizarRemuneracoesGiap()" title="Atualiza remunerações e cargos a partir da folha GIAP">
-            <i class="fa-solid fa-rotate"></i> Atualizar da folha
+          <button type="button" class="btn-secondary" onclick="sincronizarRemuneracoesGiap()" title="Atualiza remunerações e cargos a partir da folha GIAP já gravada no Supabase">
+            <i class="fa-solid fa-rotate"></i> Atualizar do Supabase
           </button>
+        </div>
+        <div class="card" id="remun-import-card" style="margin-bottom:16px;padding:16px;border-left:4px solid var(--gov-blue-primary,#3182ce)"
+             ondragover="event.preventDefault();this.style.background='var(--gov-blue-light,#EBF8FF)'"
+             ondragleave="this.style.background=''"
+             ondrop="remunSoltarCsv(event)">
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap">
+            <div style="flex:1;min-width:260px">
+              <div style="font-weight:700;color:var(--gov-blue-dark,#1a365d);margin-bottom:4px"><i class="fa-solid fa-file-csv"></i> Importar folha de remuneração <span style="font-size:11px;font-weight:600;background:#F0FFF4;color:#276749;padding:1px 8px;border-radius:10px;margin-left:4px">mais rápido</span></div>
+              <ol style="margin:4px 0 0 18px;padding:0;font-size:12px;color:var(--color-text-muted);line-height:1.6">
+                <li><a href="https://saoluis.sisvetor.com.br/ords/saoluis/f?p=1618:5" target="_blank" rel="noopener" class="btn-link" style="font-weight:600"><i class="fa-solid fa-arrow-up-right-from-square"></i> Abrir portal (Cargos e Salários)</a> — escolha o mês, órgão SEMCAS, digite o código de segurança e baixe em CSV.</li>
+                <li>Arraste o arquivo para este quadro (ou escolha ao lado) e clique em <strong>Importar no Supabase</strong>. Pode enviar vários meses de uma vez.</li>
+              </ol>
+            </div>
+            <div class="filter-field" style="min-width:270px;flex:0 1 360px">
+              <label for="remun-csv-file">Arquivos CSV</label>
+              <input type="file" id="remun-csv-file" class="form-control" accept=".csv,text/csv" multiple>
+            </div>
+            <button type="button" class="btn-primary" id="remun-import-btn" onclick="remunImportarCsv()" style="white-space:nowrap"><i class="fa-solid fa-cloud-arrow-up"></i> Importar no Supabase</button>
+          </div>
+          <div id="remun-import-status" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--gov-border,#e2e8f0);font-size:13px"></div>
+        </div>
+        <div class="card" id="remun-auto-card" hidden style="margin-bottom:16px;padding:14px 16px;border-left:4px solid var(--gov-green,#2f855a)">
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+            <div style="flex:1;min-width:260px">
+              <div style="font-weight:700;color:var(--gov-blue-dark,#1a365d);margin-bottom:4px"><i class="fa-solid fa-cloud-arrow-down"></i> Puxar folha do GIAP <span style="font-size:11px;font-weight:600;background:#EDF2F7;color:#4a5568;padding:1px 8px;border-radius:10px;margin-left:4px">plano B · lento</span></div>
+              <small style="color:var(--color-text-muted)">Sem baixar arquivo: consulta servidor por servidor. Só roda quando você clica. <strong>Verificar folha nova</strong> confere se o portal já tem o próximo mês e, se tiver, já começa a puxar. Deixe esta página aberta até terminar (cerca de 1 hora para um mês inteiro).</small>
+            </div>
+            <div class="filter-field" style="min-width:130px">
+              <label for="remun-auto-comp">Competência</label>
+              <input type="month" id="remun-auto-comp" class="form-control">
+            </div>
+            <button type="button" class="btn-secondary" id="remun-auto-puxar" onclick="remunAutoExecutar(true)" style="white-space:nowrap"><i class="fa-solid fa-download"></i> Puxar este mês</button>
+            <button type="button" class="btn-secondary" id="remun-auto-verificar" onclick="remunAutoExecutar(false)" style="white-space:nowrap"><i class="fa-solid fa-magnifying-glass"></i> Verificar folha nova</button>
+            <button type="button" class="btn-secondary" id="remun-auto-parar" onclick="remunAutoParar()" hidden style="white-space:nowrap;color:var(--gov-red,#c53030)"><i class="fa-solid fa-stop"></i> Parar</button>
+          </div>
+          <div id="remun-auto-status" style="margin-top:10px;font-size:13px"></div>
+        </div>
+        <style>
+          #remun-naocad-head{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;user-select:none}
+          #remun-naocad-head:hover .naocad-titulo{text-decoration:underline}
+          .naocad-xls{border-collapse:collapse;width:100%;font-size:12px;font-family:Calibri,'Segoe UI',Arial,sans-serif;background:#fff}
+          .naocad-xls th,.naocad-xls td{border:1px solid #d4d4d4;padding:4px 8px;white-space:nowrap;vertical-align:middle}
+          .naocad-xls thead th{position:sticky;top:0;z-index:1;background:#f3f3f3;color:#333;font-weight:600;text-align:left;cursor:pointer}
+          .naocad-xls thead th:hover{background:#e6e6e6}
+          .naocad-xls thead th.num,.naocad-xls td.num{text-align:right;font-variant-numeric:tabular-nums}
+          .naocad-xls th.rn,.naocad-xls td.rn{background:#f3f3f3;color:#777;text-align:center;width:34px;cursor:default}
+          .naocad-xls tbody tr:nth-child(even) td:not(.rn){background:#fafafa}
+          .naocad-xls tbody tr:hover td:not(.rn){background:#e8f0fe}
+          .naocad-xls td.desc{color:#c53030;font-weight:600}
+          .naocad-xls .sug{white-space:normal;min-width:220px}
+        </style>
+        <div class="card" id="remun-naocad-card" style="display:none;margin-bottom:16px;padding:12px 16px;border-left:4px solid var(--gov-orange,#dd6b20)">
+          <div id="remun-naocad-head" onclick="remunToggleNaoCadastrados()" role="button" aria-expanded="false" tabindex="0">
+            <div class="naocad-titulo" style="font-weight:700;color:var(--gov-blue-dark,#1a365d)">
+              <i class="fa-solid fa-chevron-right" id="remun-naocad-chev" style="width:14px;transition:transform .15s"></i>
+              <i class="fa-solid fa-user-plus"></i> Na folha, mas não cadastrados no RH
+              <span id="remun-naocad-total" style="background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:10px;font-size:12px;margin-left:4px"></span>
+            </div>
+            <small style="color:var(--color-text-muted)">clique para abrir</small>
+          </div>
+          <div id="remun-naocad-body" hidden style="margin-top:12px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+              <small style="color:var(--color-text-muted);max-width:640px">A matrícula veio na planilha e não existe no sistema. Ordenado do <strong>maior desconto</strong> para o menor — clique no cabeçalho para ordenar por outra coluna. <strong>Vincule</strong> a um servidor já cadastrado ou <strong>cadastre</strong> como novo.</small>
+              <input type="text" id="remun-naocad-busca" class="form-control" style="max-width:240px" placeholder="Filtrar nome ou matrícula…" oninput="remunRenderNaoCadastrados(true)">
+            </div>
+            <div style="max-height:460px;overflow:auto;border:1px solid #d4d4d4">
+              <table class="naocad-xls">
+                <thead><tr>
+                  <th class="rn"></th>
+                  <th data-naocad-sort="matricula">Matrícula</th>
+                  <th data-naocad-sort="nome">Nome</th>
+                  <th data-naocad-sort="competencia">Competência</th>
+                  <th data-naocad-sort="lotacao_origem">Lotação (folha)</th>
+                  <th data-naocad-sort="cargo_origem">Cargo (folha)</th>
+                  <th data-naocad-sort="data_admissao">Admissão</th>
+                  <th class="num" data-naocad-sort="proventos">Proventos</th>
+                  <th class="num" data-naocad-sort="descontos">Descontos</th>
+                  <th class="num" data-naocad-sort="liquido">Líquido</th>
+                  <th class="num" data-naocad-sort="pct_desc">% desc.</th>
+                  <th>Já cadastrado com nome parecido?</th>
+                  <th style="text-align:center;cursor:default">Ações</th>
+                </tr></thead>
+                <tbody id="remun-naocad-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
         <div class="stats-grid" id="remun-kpis" style="margin-bottom:16px"></div>
         <div class="toolbar-filters" style="margin-bottom:12px">
@@ -1784,6 +1870,28 @@
             <label for="remun-comp">Competência</label>
             <select id="remun-comp" class="form-control" style="min-width:140px" onchange="filtrarRemuneracoes()">
               <option value="">Todas competências</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="remun-vinculo-btn">Tipo de vínculo</label>
+            <div class="ms-wrap" id="remun-vinculo-wrap" style="min-width:190px">
+              <button type="button" class="ms-btn" id="remun-vinculo-btn" onclick="remunAlternarVinculos(event)" aria-haspopup="listbox" aria-expanded="false">Todos os vínculos</button>
+              <div class="ms-panel" id="remun-vinculo-panel" hidden>
+                <div class="ms-lista" id="remun-vinculo-lista" role="listbox" aria-multiselectable="true"></div>
+                <div class="ms-acoes">
+                  <button type="button" class="ms-link" onclick="remunLimparVinculos(event)">Todos</button>
+                  <button type="button" class="ms-link" onclick="remunAplicarVinculos(event)">Aplicar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="filter-field">
+            <label for="remun-situacao">Situação</label>
+            <select id="remun-situacao" class="form-control" onchange="filtrarRemuneracoes()">
+              <option value="queda">Receberam menos</option>
+              <option value="queda_forte">Queda de 20% ou mais</option>
+              <option value="" selected>Todos os servidores</option>
+              <option value="sem_comparacao">Sem mês anterior</option>
             </select>
           </div>
           <div class="filter-field">
@@ -1813,16 +1921,18 @@
                   <th class="sortable" data-remun-sort="matricula" onclick="sortRemuneracoes('matricula')">Matrícula <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="nome" onclick="sortRemuneracoes('nome')">Nome <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="lotacao_nome" onclick="sortRemuneracoes('lotacao_nome')">Lotação <i class="fa-solid fa-sort sort-icon"></i></th>
+                  <th class="sortable" data-remun-sort="vinculo" onclick="sortRemuneracoes('vinculo')">Vínculo <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="competencia" onclick="sortRemuneracoes('competencia')">Competência <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="vencimento_base" onclick="sortRemuneracoes('vencimento_base')" style="text-align:right">Venc. base <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="proventos" onclick="sortRemuneracoes('proventos')" style="text-align:right">Proventos <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="descontos" onclick="sortRemuneracoes('descontos')" style="text-align:right">Descontos <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="liquido" onclick="sortRemuneracoes('liquido')" style="text-align:right">Líquido <i class="fa-solid fa-sort sort-icon"></i></th>
+                  <th class="sortable" data-remun-sort="variacao_pct" onclick="sortRemuneracoes('variacao_pct')" style="text-align:right">Comparação <i class="fa-solid fa-sort sort-icon"></i></th>
                   <th class="sortable" data-remun-sort="cargo_origem" onclick="sortRemuneracoes('cargo_origem')">Cargo <i class="fa-solid fa-sort sort-icon"></i></th>
                 </tr>
               </thead>
               <tbody id="tbody-remuneracoes">
-                <tr><td colspan="9" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>
+                <tr><td colspan="11" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>
               </tbody>
             </table>
           </div>
@@ -2642,7 +2752,7 @@
 <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
-  <script type="module" src="js/app.js?v=20261123l"></script>
+  <script type="module" src="js/app.js?v=20261202-csv-portal"></script>
 
 
 

@@ -6080,6 +6080,7 @@ async function renderCargosComissionados() {
 // ║  REMUNERAÇÕES — últimos 2 salários GIAP por servidor         ║
 // ╚══════════════════════════════════════════════════════════════╝
 window._remunCache = [];
+window._remunComparacoes = [];
 window._remunCacheAt = 0;
 const REMUN_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -6152,7 +6153,7 @@ window.sincronizarRemuneracoesGiap = async function sincronizarRemuneracoesGiap(
   const silencioso = !!opts.silencioso;
   const comp = opts.competencia != null
     ? Number(opts.competencia)
-    : Number($('giap-cfg-comp')?.value || 0) || null;
+    : Number($('remun-api-comp')?.value || $('giap-cfg-comp')?.value || 0) || null;
   try {
     const { data, error } = await sb.rpc('fn_giap_alimentar_remuneracoes', {
       p_competencia: comp || null
@@ -6200,6 +6201,463 @@ window.sincronizarRemuneracoesGiap = async function sincronizarRemuneracoesGiap(
   }
 };
 
+// Arrastar o CSV baixado do portal direto para o quadro de importação
+window.remunSoltarCsv = function remunSoltarCsv(ev) {
+  ev.preventDefault();
+  ev.currentTarget.style.background = '';
+  const input = $('remun-csv-file');
+  const files = [...(ev.dataTransfer?.files || [])].filter((f) => /\.csv$/i.test(f.name));
+  if (!input || !files.length) return showToast('Solte arquivos .csv baixados do portal.', 'warning');
+  const dt = new DataTransfer();
+  files.forEach((f) => dt.items.add(f));
+  input.files = dt.files;
+  showToast(`${files.length} arquivo(s) pronto(s). Clique em Importar no Supabase.`, 'info');
+  $('remun-import-btn')?.focus();
+};
+
+window.remunImportarCsv = async function remunImportarCsv() {
+  if (!usuarioEhCoordenador()) {
+    return showToast('Somente a coordenação pode importar a folha de remuneração.', 'error');
+  }
+  const input = $('remun-csv-file');
+  const files = [...(input?.files || [])];
+  if (!files.length) return showToast('Selecione pelo menos um arquivo CSV.', 'warning');
+  if (files.some((f) => !/\.csv$/i.test(f.name))) {
+    return showToast('Selecione somente arquivos CSV.', 'warning');
+  }
+  if (files.some((f) => f.size > 3 * 1024 * 1024)) {
+    return showToast('Cada CSV deve ter no máximo 3 MB.', 'warning');
+  }
+
+  const btn = $('remun-import-btn');
+  const status = $('remun-import-status');
+  if (btn) btn.disabled = true;
+  if (status) {
+    status.style.display = '';
+    status.style.color = 'var(--gov-blue-dark,#1a365d)';
+    status.innerHTML = '<span class="spinner"></span> Lendo e validando os arquivos…';
+  }
+  try {
+    const arquivos = [];
+    for (const file of files) {
+      const bytes = await file.arrayBuffer();
+      // O export do Oracle APEX vem em Windows-1252 (acentos não são UTF-8).
+      const conteudo = new TextDecoder('windows-1252').decode(bytes);
+      arquivos.push({ nome: file.name, conteudo });
+    }
+    const { data: sess } = await sb.auth.getSession();
+    const token = sess?.session?.access_token;
+    if (!token) throw new Error('Sessão expirada. Entre novamente.');
+    if (status) status.textContent = `Enviando ${files.length} arquivo(s) ao Supabase…`;
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/importar-remuneracoes-csv`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        apikey: SUPABASE_ANON
+      },
+      body: JSON.stringify({ arquivos })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Erro HTTP ${response.status}`);
+
+    window._remunCache = [];
+    window._remunCacheAt = 0;
+    if (status) {
+      status.style.color = 'var(--gov-green,#2f855a)';
+      status.innerHTML = `<strong>Importação concluída.</strong> ${Number(result.registros || 0).toLocaleString('pt-BR')} registro(s) · competência(s) ${htmlEscape((result.competencias || []).map(fmtRemunComp).join(', '))} · ${Number(result.vinculados || 0).toLocaleString('pt-BR')} remuneração(ões) vinculada(s).`;
+    }
+    const naoEnc = Number(result.nao_encontrados || 0);
+    if (status && naoEnc > 0) {
+      status.innerHTML += `<div style="margin-top:6px;color:var(--gov-orange,#c05621)"><i class="fa-solid fa-user-plus"></i> <strong>${naoEnc.toLocaleString('pt-BR')} servidor(es) da planilha não estão cadastrados no RH</strong>${Number(result.pendencias_criadas || 0) ? ` (${Number(result.pendencias_criadas).toLocaleString('pt-BR')} novo(s))` : ''}. Veja a lista abaixo para vincular ou cadastrar.</div>`;
+    }
+    if (input) input.value = '';
+    showToast(naoEnc > 0 ? `Folha importada. ${naoEnc} servidor(es) não cadastrado(s) no RH.` : 'Folha importada e comparações atualizadas.', naoEnc > 0 ? 'warning' : 'success');
+    await renderRemuneracoes(true);
+  } catch (e) {
+    const msg = e.message || String(e);
+    if (status) {
+      status.style.display = '';
+      status.style.color = 'var(--gov-red,#c53030)';
+      status.textContent = `Falha na importação: ${msg}`;
+    }
+    showToast(msg, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+// ── Servidores que vieram na planilha mas não existem no cadastro do RH ──
+window.remunRenderNaoCadastrados = async function remunRenderNaoCadastrados(soFiltrar = false) {
+  const card = $('remun-naocad-card');
+  const tbody = $('remun-naocad-tbody');
+  if (!card || !tbody) return;
+  if (!usuarioEhCoordenador()) { card.style.display = 'none'; return; }
+
+  if (!soFiltrar || !Array.isArray(window._remunNaoCad)) {
+    const { data, error } = await sb.from('v_pendentes_com_sugestao').select('*').order('nome').range(0, 4999);
+    if (error) { console.warn('[Remunerações] pendências:', error.message); card.style.display = 'none'; return; }
+    const lista = (data || []).filter((p) => !p.status || p.status === 'pendente');
+    // Sugestão só vale se o servidor sugerido não tiver outra matrícula nem já estiver vinculado
+    const idsSug = [...new Set(lista.flatMap((p) => (p.sugestoes || []).map((s) => s.id)))];
+    const matriculaDe = {};
+    for (let i = 0; i < idsSug.length; i += 200) {
+      const { data: fs } = await sb.from('funcionarios').select('id, matricula').in('id', idsSug.slice(i, i + 200));
+      (fs || []).forEach((f) => { matriculaDe[f.id] = String(f.matricula || '').replace(/\D/g, '').replace(/^0+/, ''); });
+    }
+    const { data: usados } = await sb.from('funcionarios_folha_pendentes').select('funcionario_id').not('funcionario_id', 'is', null);
+    const jaAssoc = new Set((usados || []).map((r) => r.funcionario_id));
+    lista.forEach((p) => {
+      const matPend = String(p.matricula || '').replace(/\D/g, '').replace(/^0+/, '');
+      const vistos = new Set();
+      p._sugs = (p.sugestoes || [])
+        .sort((a, b) => b.similarity - a.similarity)
+        .filter((s) => {
+          if (jaAssoc.has(s.id)) return false;
+          const m = matriculaDe[s.id];
+          if (m && m !== matPend) return false;
+          const n = String(s.nome || '').toUpperCase();
+          if (vistos.has(n)) return false;
+          vistos.add(n);
+          return true;
+        })
+        .slice(0, 3);
+    });
+    // Valores da folha: última competência importada de cada matrícula
+    const mats = [...new Set(lista.map((p) => String(p.matricula)))];
+    const folhaDe = {};
+    for (let i = 0; i < mats.length; i += 150) {
+      const { data: fl, error: fe } = await sb.from('folha_pmsl')
+        .select('matricula, competencia, proventos, descontos, liquido')
+        .in('matricula', mats.slice(i, i + 150))
+        .order('competencia', { ascending: false });
+      if (fe) { console.warn('[Remunerações] folha:', fe.message); break; }
+      (fl || []).forEach((r) => { if (!folhaDe[r.matricula]) folhaDe[r.matricula] = r; });
+    }
+    lista.forEach((p) => {
+      const f = folhaDe[String(p.matricula)] || {};
+      p.competencia = f.competencia ?? null;
+      p.proventos = f.proventos ?? null;
+      p.descontos = f.descontos ?? null;
+      p.liquido = f.liquido ?? null;
+      p.pct_desc = Number(f.proventos) > 0 && f.descontos != null ? (Number(f.descontos) / Number(f.proventos)) * 100 : null;
+    });
+    window._remunNaoCad = lista;
+  }
+
+  const todos = window._remunNaoCad || [];
+  card.style.display = todos.length ? '' : 'none';
+  if ($('remun-naocad-total')) $('remun-naocad-total').textContent = todos.length.toLocaleString('pt-BR');
+  if ($('remun-naocad-body')?.hidden) return;
+  const termo = String($('remun-naocad-busca')?.value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+  const vis = termo
+    ? todos.filter((p) => `${p.matricula} ${p.nome}`.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().includes(termo))
+    : [...todos];
+  const { col, dir } = _remunNaoCadSort;
+  const numericas = ['proventos', 'descontos', 'liquido', 'pct_desc', 'competencia'];
+  vis.sort((a, b) => {
+    const va = a[col], vb = b[col];
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1; // vazios sempre no fim
+    if (vb == null) return -1;
+    const r = numericas.includes(col) ? Number(va) - Number(vb) : String(va).localeCompare(String(vb), 'pt-BR');
+    return dir === 'asc' ? r : -r;
+  });
+  document.querySelectorAll('[data-naocad-sort]').forEach((th) => {
+    const c = th.dataset.naocadSort;
+    th.querySelector('.sort-ind')?.remove();
+    th.onclick = () => {
+      _remunNaoCadSort = { col: c, dir: _remunNaoCadSort.col === c && _remunNaoCadSort.dir === 'desc' ? 'asc' : 'desc' };
+      remunRenderNaoCadastrados(true);
+    };
+    if (c === col) th.insertAdjacentHTML('beforeend', `<span class="sort-ind"> ${dir === 'desc' ? '▼' : '▲'}</span>`);
+  });
+  if (!vis.length) {
+    tbody.innerHTML = '<tr><td colspan="13" class="empty-state">Nenhum registro</td></tr>';
+    return;
+  }
+  tbody.innerHTML = vis.map((p, idx) => {
+    const sugs = p._sugs || [];
+    const sugHtml = sugs.length
+      ? sugs.map((s) => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <span><strong>${(s.similarity * 100).toFixed(0)}%</strong> ${htmlEscape(s.nome)} <small style="color:#777">· ${htmlEscape(s.lotacao_nome || 'sem lotação')}</small></span>
+          <button type="button" class="btn-link" style="font-size:11px;white-space:nowrap" onclick="window.associarPendente(${p.id}, ${s.id})">vincular →</button>
+        </div>`).join('')
+      : '<span style="color:#999">—</span>';
+    return `<tr>
+      <td class="rn">${idx + 1}</td>
+      <td style="font-family:Consolas,monospace">${htmlEscape(p.matricula)}</td>
+      <td style="font-weight:600;color:var(--gov-blue-dark)">${htmlEscape(p.nome)}</td>
+      <td>${p.competencia ? fmtRemunComp(p.competencia) : '—'}</td>
+      <td>${htmlEscape(p.lotacao_origem || '—')}</td>
+      <td>${htmlEscape(p.cargo_origem || '—')}</td>
+      <td>${fmtDt(p.data_admissao)}</td>
+      <td class="num">${fmtRemunMoeda(p.proventos)}</td>
+      <td class="num desc">${fmtRemunMoeda(p.descontos)}</td>
+      <td class="num">${fmtRemunMoeda(p.liquido)}</td>
+      <td class="num">${p.pct_desc == null ? '—' : p.pct_desc.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'}</td>
+      <td class="sug">${sugHtml}</td>
+      <td style="text-align:center"><div style="display:flex;gap:4px;justify-content:center">
+        <button type="button" class="${sugs.length ? 'btn-secondary' : 'btn-primary'}" style="font-size:11px;padding:3px 8px" onclick="abrirCadastrarPendente(${p.id})"><i class="fa-solid fa-plus"></i> Cadastrar</button>
+        <button type="button" class="btn-icon" title="Descartar (não cadastrar)" onclick="descartarPendente(${p.id})"><i class="fa-solid fa-xmark"></i></button>
+      </div></td>
+    </tr>`;
+  }).join('');
+};
+
+let _remunNaoCadSort = { col: 'descontos', dir: 'desc' };
+
+window.remunToggleNaoCadastrados = function remunToggleNaoCadastrados() {
+  const body = $('remun-naocad-body');
+  if (!body) return;
+  body.hidden = !body.hidden;
+  $('remun-naocad-head')?.setAttribute('aria-expanded', String(!body.hidden));
+  const chev = $('remun-naocad-chev');
+  if (chev) chev.style.transform = body.hidden ? '' : 'rotate(90deg)';
+  const dica = $('remun-naocad-head')?.querySelector('small');
+  if (dica) dica.textContent = body.hidden ? 'clique para abrir' : 'clique para fechar';
+  if (!body.hidden) remunRenderNaoCadastrados(true);
+};
+
+// ── Folha do GIAP sob demanda (Edge Function giap-folha-auto) ──
+// Sem agendamento: só roda quando a coordenação clica. A página chama a função
+// lote a lote (~2 min cada) enquanto houver mês "puxando" e ela estiver aberta.
+const REMUN_AUTO_STATUS = {
+  puxando: ['Puxando', '#2b6cb0', '#EBF8FF'],
+  aguardando: ['Parado', '#975A16', '#FEFCBF'],
+  concluida: ['Concluída', '#276749', '#F0FFF4']
+};
+const _remunAuto = { rodando: false, parar: false, lotes: 0, achados: 0 };
+
+window.remunAutoRender = async function remunAutoRender() {
+  const card = $('remun-auto-card');
+  const box = $('remun-auto-status');
+  if (!card || !box) return;
+  if (!usuarioEhCoordenador()) { card.hidden = true; return; }
+  card.hidden = false;
+  const { data, error } = await sb.from('giap_folha_controle').select('*')
+    .order('competencia', { ascending: false }).limit(4);
+  if (error) {
+    box.innerHTML = '<span style="color:var(--color-text-muted)">Ainda não ativada: falta rodar <code>sql/giap_folha_automatica.sql</code> no Supabase.</span>';
+    return;
+  }
+  const { data: ult } = await sb.from('giap_folha_controle_log').select('evento, competencia, detalhes, criado_em')
+    .order('id', { ascending: false }).limit(1);
+  const ultimo = ult?.[0];
+  const quando = (d) => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const linhas = (data || []).map((c) => {
+    const [rot, cor, fundo] = REMUN_AUTO_STATUS[c.status] || [c.status, '#4a5568', '#EDF2F7'];
+    const tot = Number(c.total_servidores || 0);
+    const ok = Number(c.na_folha || 0);
+    const pct = tot ? Math.round((ok / tot) * 100) : 0;
+    const rotulo = c.status === 'puxando' && !_remunAuto.rodando ? 'Pausado — clique em Puxar para continuar' : rot;
+    return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 0">
+      <strong style="min-width:62px">${fmtRemunComp(c.competencia)}</strong>
+      <span style="background:${fundo};color:${cor};padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600">${rotulo}</span>
+      <span>${tot ? `${ok.toLocaleString('pt-BR')} de ${tot.toLocaleString('pt-BR')} servidores (${pct}%)` : 'começando…'}</span>
+      ${c.faltando ? `<span style="color:var(--color-text-muted)">faltam ${Number(c.faltando).toLocaleString('pt-BR')}</span>` : ''}
+      <small style="color:var(--color-text-muted)">tentativa ${c.passada} · atualizado ${quando(c.atualizado_em)}</small>
+      ${c.ultimo_erro ? `<small style="color:var(--gov-red,#c53030)">${htmlEscape(c.ultimo_erro)}</small>` : ''}
+    </div>`;
+  }).join('');
+  const verif = ultimo
+    ? `<small style="color:var(--color-text-muted)">Última atividade: ${quando(ultimo.criado_em)} — ${htmlEscape({
+        verificada_sem_folha: `portal ainda sem folha de ${fmtRemunComp(ultimo.competencia)}`,
+        folha_nova_detectada: `folha nova de ${fmtRemunComp(ultimo.competencia)} detectada`,
+        pedido_manual: `pedido de ${fmtRemunComp(ultimo.competencia)}`,
+        lote: `lote de ${fmtRemunComp(ultimo.competencia)}: ${ultimo.detalhes?.achados ?? 0} encontrado(s)`
+      }[ultimo.evento] || ultimo.evento)}</small>`
+    : '<small style="color:var(--color-text-muted)">Nenhuma execução ainda.</small>';
+  const prog = _remunAuto.rodando
+    ? `<div style="margin-bottom:6px;color:var(--gov-blue-dark,#1a365d)"><span class="spinner"></span> Puxando… lote ${_remunAuto.lotes + 1} (${_remunAuto.achados.toLocaleString('pt-BR')} encontrado(s) até agora). Deixe esta página aberta.</div>`
+    : '';
+  box.innerHTML = prog + (linhas || '') + verif;
+};
+
+function remunAutoBotoes(rodando) {
+  [$('remun-auto-puxar'), $('remun-auto-verificar')].forEach((b) => { if (b) b.disabled = rodando; });
+  const parar = $('remun-auto-parar');
+  if (parar) { parar.hidden = !rodando; parar.disabled = false; }
+}
+
+async function remunAutoChamar(corpo) {
+  const { data: sess } = await sb.auth.getSession();
+  const token = sess?.session?.access_token;
+  if (!token) throw new Error('Sessão expirada. Entre novamente.');
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/giap-folha-auto`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON },
+    body: JSON.stringify(corpo)
+  });
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(r.error || `Erro HTTP ${res.status}`);
+  return r;
+}
+
+window.remunAutoParar = function remunAutoParar() {
+  _remunAuto.parar = true;
+  const b = $('remun-auto-parar');
+  if (b) b.disabled = true;
+  showToast('Parando ao fim do lote atual…', 'info');
+};
+
+window.remunAutoExecutar = async function remunAutoExecutar(comMes) {
+  if (_remunAuto.rodando) return;
+  let competencia = 0;
+  if (comMes) {
+    const v = $('remun-auto-comp')?.value || '';
+    if (!/^\d{4}-\d{2}$/.test(v)) return showToast('Escolha a competência (mês/ano).', 'warning');
+    competencia = Number(v.replace('-', ''));
+  }
+  Object.assign(_remunAuto, { rodando: true, parar: false, lotes: 0, achados: 0 });
+  remunAutoBotoes(true);
+  remunAutoRender();
+  let corpo = competencia ? { competencia } : { detectar: true };
+  let novaFolha = null;
+  try {
+    for (let ocupado = 0; !_remunAuto.parar;) {
+      const r = await remunAutoChamar(corpo);
+      if (r.ocupado) {
+        if (++ocupado > 12) throw new Error('Outra execução está demorando demais. Tente de novo em alguns minutos.');
+        await new Promise((ok) => setTimeout(ok, 15000));
+        continue;
+      }
+      ocupado = 0;
+      if (r.deteccao) {
+        novaFolha = r.deteccao.nova ? r.deteccao.verificada : null;
+        if (!r.deteccao.nova && !(r.lotes || []).length) {
+          showToast(`O portal ainda não tem a folha de ${fmtRemunComp(r.deteccao.verificada)}.`, 'info');
+          break;
+        }
+        if (novaFolha) showToast(`Folha nova de ${fmtRemunComp(novaFolha)} encontrada. Puxando…`, 'success');
+      }
+      corpo = {}; // os próximos lotes só continuam
+      _remunAuto.lotes++;
+      _remunAuto.achados += (r.lotes || []).reduce((n, l) => n + Number(l.achados || 0), 0);
+      await remunAutoRender();
+      const continua = (r.lotes || []).some((l) => l.status === 'puxando');
+      if (!continua) break;
+    }
+    if (_remunAuto.lotes) {
+      showToast(`${_remunAuto.parar ? 'Parado.' : 'Concluído.'} ${_remunAuto.achados.toLocaleString('pt-BR')} servidor(es) gravado(s).`, 'success');
+      window._remunCache = []; window._remunCacheAt = 0;
+      renderRemuneracoes(true);
+    }
+  } catch (e) {
+    const msg = e instanceof TypeError && /fetch/i.test(e.message)
+      ? 'Não consegui falar com a função giap-folha-auto (não publicada ou conexão caiu).'
+      : (e.message || String(e));
+    showToast(msg, 'error');
+  } finally {
+    _remunAuto.rodando = false;
+    remunAutoBotoes(false);
+    remunAutoRender();
+  }
+};
+
+let _remunApiPreparada = false;
+
+function remunPintarProgressoApi(job) {
+  const box = $('remun-api-status');
+  if (!box || !job) return;
+  box.style.display = '';
+  const pct = giapPctDoJob(job);
+  const prog = job.resumo?.progresso || {};
+  const sync = job.resumo?.sync || {};
+  const processados = Number(prog.processados ?? 0);
+  const total = Number(prog.total_servidores ?? sync.total_pendentes_inicial ?? 0);
+  const pendentes = Number(prog.pendentes ?? sync.buscas_nome_pendentes ?? 0);
+  const continuara = !!job.resumo?.continuara;
+  const emAndamento = ['pending', 'running'].includes(job.status) || continuara;
+  const falhou = job.status === 'error';
+  const concluido = job.status === 'done' && !continuara && pendentes === 0;
+  const etapa = String(job.resumo?.etapa || job.resumo?.bulk?.etapa || '').replaceAll('_', ' ');
+  const detalhes = total > 0
+    ? `${processados.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')} servidores`
+    : (pendentes > 0
+      ? `${pendentes.toLocaleString('pt-BR')} servidor(es) pendente(s)`
+      : (etapa || 'iniciando no servidor'));
+  const titulo = falhou
+    ? `Falha: ${job.erro || 'erro no processamento'}`
+    : concluido
+      ? `Concluído · competência ${job.competencia}`
+      : `${emAndamento ? 'Processando' : 'Último processamento'} · competência ${job.competencia || '—'} · ${detalhes}`;
+  if ($('remun-api-status-text')) $('remun-api-status-text').textContent = titulo;
+  if ($('remun-api-status-pct')) $('remun-api-status-pct').textContent = `${pct}%`;
+  const bar = $('remun-api-progress');
+  if (bar) {
+    bar.style.width = `${pct}%`;
+    bar.style.background = falhou ? 'var(--gov-red,#e53e3e)' : concluido ? 'var(--gov-green,#2f855a)' : 'var(--gov-blue-primary,#3182ce)';
+  }
+  if ($('remun-api-btn')) $('remun-api-btn').disabled = emAndamento;
+}
+
+async function remunPrepararSincronizacaoApi() {
+  if (!_remunApiPreparada) {
+    _remunApiPreparada = true;
+    const compInput = $('remun-api-comp');
+    if (compInput && !compInput.value) compInput.value = await giapResolverCompetencia();
+  }
+  try {
+    const { data: jobs } = await sb.from('giap_jobs').select('*')
+      .in('tipo', ['sync_orgao', 'sync_folha', 'ciclo_completo'])
+      .in('status', ['pending', 'running']).order('id', { ascending: false }).limit(1);
+    const job = jobs?.[0];
+    if (job) {
+      window._remunGiapEmAndamento = true;
+      _giapJobId = job.id;
+      remunPintarProgressoApi(job);
+      giapIniciarPoll(job.id);
+    }
+  } catch (_) { /* tabela de jobs pode ainda não existir */ }
+}
+
+window.remunPuxarServidoresApi = async function remunPuxarServidoresApi() {
+  const btn = $('remun-api-btn');
+  const competencia = Number($('remun-api-comp')?.value || giapCompetenciaPadrao());
+  if (!/^20\d{4}$/.test(String(competencia)) || competencia % 100 < 1 || competencia % 100 > 12) {
+    return showToast('Informe a competência no formato YYYYMM.', 'error');
+  }
+  try {
+    const { count, error } = await sb.from('funcionarios').select('id', { count: 'exact', head: true })
+      .eq('ativo', true).not('matricula', 'is', null).neq('matricula', '');
+    if (error) throw error;
+    if (!count) return showToast('Não há servidores ativos com matrícula para consultar.', 'warning');
+    if (!confirm(
+      `Buscar na API a remuneração de ${count.toLocaleString('pt-BR')} servidores ativos com matrícula, na competência ${competencia}?\n\n` +
+      'O processamento será feito em lotes no servidor e continuará mesmo se você fechar esta página.'
+    )) return;
+
+    if (btn) btn.disabled = true;
+    window._remunGiapEmAndamento = true;
+    remunPintarProgressoApi({ status: 'pending', competencia, progresso_pct: 1, resumo: { progresso: { processados: 0, total_servidores: count, pendentes: count } } });
+    showToast(`Iniciando busca de ${count.toLocaleString('pt-BR')} servidores com matrícula…`, 'info');
+    const data = await giapProxy('start_job', {
+      tipo: 'sync_orgao', competencia, dryRun: false,
+      filtros: {
+        continuarAteCompletar: true,
+        apenasComMatricula: true,
+        somenteComMatricula: true,
+        sincronizarRemuneracoes: true,
+        // Remunerações deve consultar cada servidor pelo nome/matrícula.
+        // Evita a varredura bulk por prefixos, que pode ficar vários minutos em 2%.
+        pularBulk: true
+      }
+    });
+    const job = data.job;
+    if (!job?.id) throw new Error('A API não retornou o identificador do processamento.');
+    _giapJobId = job.id;
+    _giapAutoContinuarFolha = true;
+    remunPintarProgressoApi(job);
+    giapIniciarPoll(job.id);
+  } catch (e) {
+    window._remunGiapEmAndamento = false;
+    if (btn) btn.disabled = false;
+    showToast(e.message || String(e), 'error');
+    remunPintarProgressoApi({ status: 'error', competencia, progresso_pct: 0, erro: e.message || String(e), resumo: {} });
+  }
+};
+
 async function carregarRemuneracoesNoEdit(funcionarioId) {
   const box = $('edit-remun-content');
   if (!box) return;
@@ -6244,6 +6702,11 @@ async function renderRemuneracoes(forceReload = false) {
   const kpis = $('remun-kpis');
   if (!tbody) return;
 
+  const importCard = $('remun-import-card');
+  if (importCard) importCard.hidden = !usuarioEhCoordenador();
+  remunRenderNaoCadastrados();
+  remunAutoRender();
+
   const cacheOk = !forceReload
     && Array.isArray(window._remunCache)
     && window._remunCache.length > 0
@@ -6255,7 +6718,7 @@ async function renderRemuneracoes(forceReload = false) {
     return;
   }
 
-  tbody.innerHTML = '<tr><td colspan="9" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="11" class="empty-state"><span class="spinner"></span> Carregando…</td></tr>';
   try {
     const all = [];
     for (let from = 0; ; from += 1000) {
@@ -6276,7 +6739,7 @@ async function renderRemuneracoes(forceReload = false) {
       for (let i = 0; i < ids.length; i += 200) {
         const chunk = ids.slice(i, i + 200);
         const { data: lots } = await sb.from('v_funcionarios_atual')
-          .select('funcionario_id, lotacao_nome, caminho_lotacao')
+          .select('funcionario_id, lotacao_nome, caminho_lotacao, vinculo')
           .in('funcionario_id', chunk);
         for (const l of lots || []) mapLot.set(l.funcionario_id, l);
       }
@@ -6284,6 +6747,7 @@ async function renderRemuneracoes(forceReload = false) {
         const l = mapLot.get(r.funcionario_id);
         r.lotacao_nome = l?.lotacao_nome || null;
         r.caminho_lotacao = l?.caminho_lotacao || null;
+        r.vinculo = l?.vinculo || 'Não informado';
       }
     }
 
@@ -6306,6 +6770,30 @@ async function renderRemuneracoes(forceReload = false) {
 }
 
 function remunPopularFiltrosEKpis(all) {
+  const porFuncionario = new Map();
+  for (const r of all) {
+    if (!r.funcionario_id) continue;
+    if (!porFuncionario.has(r.funcionario_id)) porFuncionario.set(r.funcionario_id, []);
+    porFuncionario.get(r.funcionario_id).push(r);
+  }
+  const comparacoes = [];
+  for (const rows of porFuncionario.values()) {
+    rows.sort((a, b) => Number(b.competencia || 0) - Number(a.competencia || 0));
+    const atual = { ...rows[0] };
+    const anterior = rows.find((r) => Number(r.competencia) < Number(atual.competencia)) || null;
+    const liqAtual = Number(atual.liquido);
+    const liqAnterior = anterior?.liquido == null ? null : Number(anterior.liquido);
+    const variacaoPct = liqAnterior && Number.isFinite(liqAtual)
+      ? ((liqAtual - liqAnterior) / liqAnterior) * 100
+      : null;
+    atual.liquido_anterior = liqAnterior;
+    atual.competencia_anterior = anterior?.competencia || null;
+    atual.variacao_pct = Number.isFinite(variacaoPct) ? variacaoPct : null;
+    atual.recebeu_menos = atual.variacao_pct != null && atual.variacao_pct < 0;
+    comparacoes.push(atual);
+  }
+  window._remunComparacoes = comparacoes;
+  remunPopularFiltroVinculos(all);
   const kpis = $('remun-kpis');
   const comps = [...new Set(all.map((r) => r.competencia).filter(Boolean))].sort((a, b) => b - a);
   const sel = $('remun-comp');
@@ -6326,19 +6814,117 @@ function remunPopularFiltrosEKpis(all) {
     if (atualLot && lots.includes(atualLot)) selLot.value = atualLot;
   }
 
-  const pessoas = new Set(all.map((r) => r.funcionario_id));
+  const pessoas = new Set(comparacoes.map((r) => r.funcionario_id));
   const ultima = comps[0];
-  const nUltima = ultima ? all.filter((r) => r.competencia === ultima).length : 0;
+  const nUltima = ultima ? comparacoes.filter((r) => r.competencia === ultima).length : 0;
+  const quedas = comparacoes.filter((r) => r.recebeu_menos).length;
+  const quedasFortes = comparacoes.filter((r) => r.variacao_pct <= -20).length;
   if (kpis) {
+    const sitAtual = $('remun-situacao')?.value || '';
+    const compAtual = $('remun-comp')?.value || '';
+    const ativo = (on) => on ? 'box-shadow:0 0 0 2px var(--gov-blue-primary,#3182ce) inset;' : '';
     kpis.innerHTML = `
-      <div class="kpi-card"><div class="kpi-card-label">Registros</div><div class="kpi-card-value">${all.length}</div><div class="kpi-card-sub">máx. 2 por servidor</div></div>
-      <div class="kpi-card"><div class="kpi-card-label">Servidores</div><div class="kpi-card-value">${pessoas.size}</div><div class="kpi-card-sub">com salário GIAP</div></div>
-      <div class="kpi-card"><div class="kpi-card-label">Última competência</div><div class="kpi-card-value" style="font-size:22px">${htmlEscape(fmtRemunComp(ultima))}</div><div class="kpi-card-sub">${nUltima} linha(s)</div></div>`;
+      <div class="kpi-card" role="button" tabindex="0" title="Mostrar todos os servidores" style="cursor:pointer;${ativo(!sitAtual && !compAtual)}" onclick="remunKpiFiltro('')"><div class="kpi-card-label">Servidores</div><div class="kpi-card-value">${pessoas.size}</div><div class="kpi-card-sub">com salário GIAP</div></div>
+      <div class="kpi-card" role="button" tabindex="0" title="Filtrar quem recebeu menos" style="cursor:pointer;border-top-color:#d69e2e;${ativo(sitAtual === 'queda')}" onclick="remunKpiFiltro('queda')"><div class="kpi-card-label">Receberam menos</div><div class="kpi-card-value">${quedas}</div><div class="kpi-card-sub">comparado ao mês anterior</div></div>
+      <div class="kpi-card" role="button" tabindex="0" title="Filtrar queda de 20% ou mais" style="cursor:pointer;border-top-color:#c53030;${ativo(sitAtual === 'queda_forte')}" onclick="remunKpiFiltro('queda_forte')"><div class="kpi-card-label">Queda forte</div><div class="kpi-card-value">${quedasFortes}</div><div class="kpi-card-sub">redução de 20% ou mais</div></div>
+      <div class="kpi-card" role="button" tabindex="0" title="Filtrar a última competência" style="cursor:pointer;${ativo(!!compAtual && Number(compAtual) === ultima)}" onclick="remunKpiFiltro('comp:${ultima || ''}')"><div class="kpi-card-label">Última competência</div><div class="kpi-card-value" style="font-size:22px">${htmlEscape(fmtRemunComp(ultima))}</div><div class="kpi-card-sub">${nUltima} linha(s)</div></div>`;
   }
 }
 
+// Cards de resumo funcionam como atalho de filtro
+window.remunKpiFiltro = function remunKpiFiltro(alvo) {
+  const sit = $('remun-situacao');
+  const comp = $('remun-comp');
+  if (alvo.startsWith('comp:')) {
+    const c = alvo.slice(5);
+    if (comp) comp.value = comp.value === c ? '' : c;
+    if (sit) sit.value = '';
+  } else {
+    if (sit) sit.value = alvo && sit.value === alvo ? '' : alvo;
+    if (comp) comp.value = '';
+  }
+  filtrarRemuneracoes();
+  remunPopularFiltrosEKpis(window._remunCache || []);
+  $('remun-count')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
 window._remunPage = 1;
-window._remunPageSize = 15;
+window._remunPageSize = 50;
+window._remunVinculosSelecionados = [];
+
+function remunAtualizarRotuloVinculos() {
+  const btn = $('remun-vinculo-btn');
+  if (!btn) return;
+  const selecionados = window._remunVinculosSelecionados || [];
+  btn.textContent = selecionados.length === 0
+    ? 'Todos os vínculos'
+    : selecionados.length === 1
+      ? selecionados[0]
+      : `${selecionados.length} vínculos selecionados`;
+}
+
+function remunPopularFiltroVinculos(all) {
+  const lista = $('remun-vinculo-lista');
+  if (!lista) return;
+  const vinculos = [...new Set(all.map((r) => String(r.vinculo || 'Não informado').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const validos = new Set(vinculos);
+  window._remunVinculosSelecionados = (window._remunVinculosSelecionados || []).filter((v) => validos.has(v));
+  const marcados = new Set(window._remunVinculosSelecionados);
+  lista.innerHTML = vinculos.length
+    ? vinculos.map((v) => `<label class="ms-item"><input type="checkbox" value="${htmlEscape(v)}" ${marcados.has(v) ? 'checked' : ''}><span>${htmlEscape(v)}</span></label>`).join('')
+    : '<div class="ms-vazio">Nenhum vínculo encontrado</div>';
+  lista.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      window._remunVinculosSelecionados = [...lista.querySelectorAll('input:checked')].map((el) => el.value);
+      remunAtualizarRotuloVinculos();
+      window._remunPage = 1;
+      renderTabelaRemuneracoes();
+    });
+  });
+  remunAtualizarRotuloVinculos();
+  if (!window._remunVinculoClickForaConfigurado) {
+    window._remunVinculoClickForaConfigurado = true;
+    document.addEventListener('click', (event) => {
+      const wrap = $('remun-vinculo-wrap');
+      const panel = $('remun-vinculo-panel');
+      const btn = $('remun-vinculo-btn');
+      if (wrap && panel && !wrap.contains(event.target)) {
+        panel.hidden = true;
+        btn?.classList.remove('open');
+        btn?.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+}
+
+window.remunAlternarVinculos = function remunAlternarVinculos(event) {
+  event?.stopPropagation();
+  const panel = $('remun-vinculo-panel');
+  const btn = $('remun-vinculo-btn');
+  if (!panel || !btn) return;
+  panel.hidden = !panel.hidden;
+  btn.classList.toggle('open', !panel.hidden);
+  btn.setAttribute('aria-expanded', String(!panel.hidden));
+};
+
+window.remunLimparVinculos = function remunLimparVinculos(event) {
+  event?.stopPropagation();
+  window._remunVinculosSelecionados = [];
+  $$('#remun-vinculo-lista input[type="checkbox"]').forEach((input) => { input.checked = false; });
+  remunAtualizarRotuloVinculos();
+  window._remunPage = 1;
+  renderTabelaRemuneracoes();
+};
+
+window.remunAplicarVinculos = function remunAplicarVinculos(event) {
+  event?.stopPropagation();
+  const panel = $('remun-vinculo-panel');
+  const btn = $('remun-vinculo-btn');
+  if (panel) panel.hidden = true;
+  btn?.classList.remove('open');
+  btn?.setAttribute('aria-expanded', 'false');
+};
 
 window.sortRemuneracoes = function sortRemuneracoes(col) {
   const s = window._remunSort || { col: 'nome', dir: 'asc' };
@@ -6374,6 +6960,10 @@ window.limparFiltrosRemuneracoes = function limparFiltrosRemuneracoes() {
   if ($('remun-busca')) $('remun-busca').value = '';
   if ($('remun-lotacao')) $('remun-lotacao').value = '';
   if ($('remun-comp')) $('remun-comp').value = '';
+  if ($('remun-situacao')) $('remun-situacao').value = '';
+  window._remunVinculosSelecionados = [];
+  $$('#remun-vinculo-lista input[type="checkbox"]').forEach((input) => { input.checked = false; });
+  remunAtualizarRotuloVinculos();
   window._remunPage = 1;
   renderTabelaRemuneracoes();
 };
@@ -6394,7 +6984,7 @@ window.mudarPageSizeRemuneracoes = function mudarPageSizeRemuneracoes(v) {
   renderTabelaRemuneracoes();
 };
 
-function renderPaginacaoRemuneracoes(filtradoTotal) {
+function renderPaginacaoRemuneracoes(filtradoTotal, totalGeral) {
   const info = $('remun-page-info');
   const controls = $('remun-page-controls');
   if (!info || !controls) return;
@@ -6406,7 +6996,7 @@ function renderPaginacaoRemuneracoes(filtradoTotal) {
   const fim = Math.min(page * pageSize, filtradoTotal);
   info.textContent = filtradoTotal === 0
     ? 'Nenhum registro'
-    : `Mostrando ${ini}-${fim} de ${filtradoTotal.toLocaleString('pt-BR')}`;
+    : `Mostrando ${ini}-${fim} de ${filtradoTotal.toLocaleString('pt-BR')}${filtradoTotal < totalGeral ? ` filtrados · ${totalGeral.toLocaleString('pt-BR')} no total` : ''}`;
 
   const btn = (label, p, dis, active = false) =>
     `<button class="page-btn ${active ? 'active' : ''}" ${dis ? 'disabled' : ''} data-page="${p}">${label}</button>`;
@@ -6430,12 +7020,18 @@ window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
   const qNome = String($('remun-busca')?.value || '').toLowerCase().trim();
   const lotToolbar = ($('remun-lotacao')?.value || '').trim();
   const compFiltro = Number($('remun-comp')?.value || 0);
+  const vinculosSelecionados = window._remunVinculosSelecionados || [];
   const s = window._remunSort || { col: 'nome', dir: 'asc' };
   const pageSize = window._remunPageSize || 50;
 
-  let lista = [...(window._remunCache || [])];
+  const situacao = $('remun-situacao')?.value || '';
+  let lista = [...(window._remunComparacoes || [])];
   if (compFiltro) lista = lista.filter((r) => Number(r.competencia) === compFiltro);
   if (lotToolbar) lista = lista.filter((r) => (r.lotacao_nome || '').trim() === lotToolbar);
+  if (vinculosSelecionados.length) lista = lista.filter((r) => vinculosSelecionados.includes(r.vinculo || 'Não informado'));
+  if (situacao === 'queda') lista = lista.filter((r) => r.recebeu_menos);
+  if (situacao === 'queda_forte') lista = lista.filter((r) => r.variacao_pct <= -20);
+  if (situacao === 'sem_comparacao') lista = lista.filter((r) => r.variacao_pct == null);
   if (qNome) {
     const parts = qNome.split(/\s+/).filter(Boolean);
     lista = lista.filter((r) => {
@@ -6444,7 +7040,7 @@ window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
     });
   }
 
-  const numCols = new Set(['competencia', 'vencimento_base', 'proventos', 'descontos', 'liquido']);
+  const numCols = new Set(['competencia', 'vencimento_base', 'proventos', 'descontos', 'liquido', 'variacao_pct']);
   lista.sort((a, b) => {
     let va;
     let vb;
@@ -6465,15 +7061,15 @@ window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
   });
 
   const filtradoTotal = lista.length;
-  const totalGeral = (window._remunCache || []).length;
+  const totalGeral = (window._remunComparacoes || []).length;
   const count = $('remun-count');
   if (count) count.innerHTML = `<strong>${filtradoTotal}</strong> de ${totalGeral}`;
 
   atualizarIconesSortRemun();
-  renderPaginacaoRemuneracoes(filtradoTotal);
+  renderPaginacaoRemuneracoes(filtradoTotal, totalGeral);
 
   if (!lista.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Nenhuma remuneração encontrada</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="empty-state">Nenhuma remuneração encontrada</td></tr>';
     return;
   }
 
@@ -6486,11 +7082,16 @@ window.renderTabelaRemuneracoes = function renderTabelaRemuneracoes() {
       <td>${htmlEscape(r.matricula_rh || r.matricula_giap || '—')}</td>
       <td><strong>${htmlEscape(r.nome || '—')}</strong></td>
       <td title="${htmlEscape(r.caminho_lotacao || r.lotacao_nome || '')}">${htmlEscape(r.lotacao_nome || '—')}</td>
+      <td>${htmlEscape(r.vinculo || 'Não informado')}</td>
       <td>${htmlEscape(r.competencia_fmt || fmtRemunComp(r.competencia))}</td>
       <td style="text-align:right;white-space:nowrap">${fmtRemunMoeda(r.vencimento_base)}</td>
       <td style="text-align:right;white-space:nowrap">${fmtRemunMoeda(r.proventos)}</td>
       <td style="text-align:right;white-space:nowrap">${fmtRemunMoeda(r.descontos)}</td>
       <td style="text-align:right;white-space:nowrap;font-weight:700;color:#276749">${fmtRemunMoeda(r.liquido)}</td>
+      <td style="text-align:right;white-space:nowrap">${r.variacao_pct == null
+        ? '<span style="color:var(--color-text-muted)">Sem comparação</span>'
+        : `<span style="font-weight:700;color:${r.variacao_pct < 0 ? (r.variacao_pct <= -20 ? '#c53030' : '#b7791f') : '#276749'}">${r.variacao_pct > 0 ? '+' : ''}${r.variacao_pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</span><br><small style="color:var(--color-text-muted)">antes ${fmtRemunMoeda(r.liquido_anterior)}</small>`
+      }</td>
       <td style="font-size:12px">${htmlEscape(r.cargo_origem || '—')}</td>
     </tr>
   `).join('');
@@ -7036,7 +7637,6 @@ function giapPctDoJob(job) {
   const totalSrv = Number(
     prog.total_servidores
     ?? sync.total_pendentes_inicial
-    ?? job.resumo?.filtros?._total_inicial
     ?? 0
   );
   const processados = Number(prog.processados ?? 0);
@@ -7048,6 +7648,7 @@ function giapPctDoJob(job) {
 
 function giapPintarProgresso(job) {
   if (!job) return;
+  remunPintarProgressoApi(job);
   const bar = $('giap-progress-bar');
   const lbl = $('giap-progress-label');
   const meta = $('giap-job-meta');
@@ -9785,8 +10386,13 @@ function giapIniciarPoll(jobId) {
           if (job.competencia && pendentes === 0) {
             await giapMarcarCompetenciaBuscada(job.competencia);
           }
-          if (job.resumo?.sincronizar_remuneracoes) {
+          const remunSolicitadaNestaTela = !!window._remunGiapEmAndamento && pendentes === 0;
+          if (job.resumo?.sincronizar_remuneracoes || remunSolicitadaNestaTela) {
+            window._remunGiapEmAndamento = false;
             await sincronizarRemuneracoesGiap({ competencia: job.competencia, silencioso: true });
+            if (remunSolicitadaNestaTela && state.rotaAtual === 'remuneracoes') {
+              showToast('Remunerações atualizadas no Supabase.', 'success');
+            }
           }
 
           if (servidorContinua && pendentes > 0 && _giapAutoContinuarFolha) {
@@ -9815,11 +10421,13 @@ function giapIniciarPoll(jobId) {
           );
         }
         if (job.status === 'error') {
+          window._remunGiapEmAndamento = false;
           _giapAutoContinuarFolha = false;
           giapSetPararFolhaVisible(false);
           showToast(`Job GIAP falhou: ${job.erro || 'erro'}`, 'error');
         }
         if (job.status === 'cancelled') {
+          window._remunGiapEmAndamento = false;
           _giapAutoContinuarFolha = false;
           giapSetPararFolhaVisible(false);
         }
@@ -11421,6 +12029,7 @@ window._pendRows = [];
 window._pendSugCache = null;
 
 async function renderPendentes() {
+  if (state.rotaAtual === 'remuneracoes') remunRenderNaoCadastrados();
   const kpis = await handleErr(await sb.from('v_pendentes_kpis').select('*').single(), 'pend kpis');
   if (kpis) {
     $('pendentes-kpis').innerHTML = [
