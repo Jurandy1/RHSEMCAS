@@ -6315,13 +6315,19 @@ window.remunRenderNaoCadastrados = async function remunRenderNaoCadastrados(soFi
         .filter((s) => {
           if (jaAssoc.has(s.id)) return false;
           const m = matriculaDe[s.id];
-          if (m && m !== matPend) return false;
+          // Matrícula diferente só entra quando o nome é praticamente igual:
+          // é a mesma pessoa cadastrada com outra matrícula.
+          if (m && m !== matPend) {
+            if (Number(s.similarity) < 0.9) return false;
+            s._matSistema = m;
+          }
           const n = String(s.nome || '').toUpperCase();
           if (vistos.has(n)) return false;
           vistos.add(n);
           return true;
         })
         .slice(0, 3);
+      p._jaCadastrado = p._sugs.find((s) => s._matSistema) || null;
     });
     // Valores da folha: última competência importada de cada matrícula
     const mats = [...new Set(lista.map((p) => String(p.matricula)))];
@@ -6380,14 +6386,15 @@ window.remunRenderNaoCadastrados = async function remunRenderNaoCadastrados(soFi
     const sugs = p._sugs || [];
     const sugHtml = sugs.length
       ? sugs.map((s) => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-          <span><strong>${(s.similarity * 100).toFixed(0)}%</strong> ${htmlEscape(s.nome)} <small style="color:#777">· ${htmlEscape(s.lotacao_nome || 'sem lotação')}</small></span>
-          <button type="button" class="btn-link" style="font-size:11px;white-space:nowrap" onclick="window.associarPendente(${p.id}, ${s.id})">vincular →</button>
+          <span><strong>${(s.similarity * 100).toFixed(0)}%</strong> ${htmlEscape(s.nome)} <small style="color:#777">· ${htmlEscape(s.lotacao_nome || 'sem lotação')}${s._matSistema ? ` · matrícula no sistema <b>${htmlEscape(s._matSistema)}</b>` : ''}</small></span>
+          <button type="button" class="btn-link" style="font-size:11px;white-space:nowrap" title="${s._matSistema ? `Liga ao cadastro e troca a matrícula ${htmlEscape(s._matSistema)} pela da folha (${htmlEscape(p.matricula)})` : 'Liga ao cadastro existente'}" onclick="window.associarPendente(${p.id}, ${s.id})">${s._matSistema ? `vincular (${htmlEscape(s._matSistema)} → ${htmlEscape(p.matricula)})` : 'vincular →'}</button>
         </div>`).join('')
       : '<span style="color:#999">—</span>';
+    const jc = p._jaCadastrado;
     return `<tr>
       <td class="rn">${idx + 1}</td>
       <td style="font-family:Consolas,monospace">${htmlEscape(p.matricula)}</td>
-      <td style="font-weight:600;color:var(--gov-blue-dark)">${htmlEscape(p.nome)}</td>
+      <td style="font-weight:600;color:var(--gov-blue-dark)">${htmlEscape(p.nome)}${jc ? `<div><span style="background:#E6FFFA;color:#285E61;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:600">Já cadastrado com matrícula ${htmlEscape(jc._matSistema)}</span></div>` : ''}</td>
       <td>${p.competencia ? fmtRemunComp(p.competencia) : '—'}</td>
       <td>${htmlEscape(p.lotacao_origem || '—')}</td>
       <td>${htmlEscape(p.cargo_origem || '—')}</td>
