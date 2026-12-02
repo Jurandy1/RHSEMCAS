@@ -3902,20 +3902,25 @@
 
 /* ─── Relatório Geral de Servidores (A4) — Funcionários ─────────────────── */
 #rf-print { display: none; }
-@page rf-a4 { size: A4 portrait; margin: 7mm; }
+@page rf-a4 { size: A4 portrait; margin: 6mm; }
 @media print {
-  body.rf-print .app, body.rf-print .toast { display: none !important; }
+  /* Só o relatório: login, modais, avisos e o app ficam de fora */
+  body.rf-print > *:not(#rf-print) { display: none !important; }
   body.rf-print #rf-print { display: block !important; page: rf-a4; }
+  /* Contorno da folha inteira, repetido em todas as páginas */
+  body.rf-print #rf-print .rf-moldura {
+    display: block; position: fixed; inset: 0;
+    border: 1px solid #333; pointer-events: none;
+  }
 }
+#rf-print .rf-moldura { display: none; }
 #rf-print {
   --rf-navy: #1b2f6b; --rf-azul: #23408e; --rf-claro: #c9d8f0; --rf-borda: #8a96ad;
   font-family: "Open Sans", "Segoe UI", Arial, sans-serif; color: #111; background: #fff;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-#rf-print .rf-folha {
-  border: 1px solid #333; padding: 6mm 4.5mm 7mm;
-  -webkit-box-decoration-break: clone; box-decoration-break: clone;
-}
+#rf-print .rf-folha { padding: 0 4.5mm; }
+#rf-print .rf-cab { margin-top: 5mm; }
 #rf-print .rf-cab { display: flex; align-items: center; gap: 8mm; padding: 0 4mm 4mm 14mm; border-bottom: 2.2px solid var(--rf-navy); }
 #rf-print .rf-brasao { height: 30mm; width: auto; flex: none; }
 #rf-print .rf-cab-txt { flex: 1; text-align: center; line-height: 1.25; }
@@ -3928,23 +3933,28 @@
   font-size: 18.5pt; font-weight: 800; color: #14214a; letter-spacing: .2px;
 }
 #rf-print .rf-filtros {
-  display: grid; grid-template-columns: 1fr 1fr; margin: 0 2mm 8mm;
-  border: 1px solid var(--rf-borda); font-size: 11pt;
+  display: grid; grid-template-columns: 1fr 1fr; margin: 0 2mm 3mm;
+  border: 1px solid #000; font-size: 11pt;
 }
 #rf-print .rf-filtros > div { padding: 1.6mm 4.5mm; }
-#rf-print .rf-filtros > div + div { border-left: 1px solid var(--rf-borda); }
+#rf-print .rf-filtros > div + div { border-left: 1px solid #000; }
 #rf-print .rf-filtros p { margin: .8mm 0; }
 #rf-print .rf-filtros b { font-weight: 700; margin-right: 1.5mm; }
-#rf-print .rf-tabela { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.6pt; }
+/* Grade de planilha: bordas por célula (separate) — com collapse o Chrome risca o cabeçalho repetido e corta linhas na quebra */
+#rf-print .rf-tabela { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 8.6pt; }
 #rf-print .rf-tabela thead { display: table-header-group; }
+
 #rf-print .rf-tabela th {
   background: var(--rf-azul); color: #fff; font-weight: 700; font-size: 8.6pt; text-align: center;
-  padding: 2.4mm .6mm; border: 1px solid var(--rf-azul); border-left-color: #fff; border-right-color: #fff;
+  padding: 2.4mm .6mm; border: 0; border-bottom: 1px solid #000;
+  /* faixa branca acima do cabeçalho: ele se repete em cada página e não encosta no contorno da folha */
+  border-top: 5mm solid #fff; background-clip: padding-box;
+  box-shadow: inset 0 1px 0 #000, inset -1px 0 0 #000;
 }
-#rf-print .rf-tabela th:first-child { border-left-color: var(--rf-azul); }
-#rf-print .rf-tabela th:last-child { border-right-color: var(--rf-azul); }
+#rf-print .rf-tabela th:first-child { box-shadow: inset 0 1px 0 #000, inset -1px 0 0 #000, inset 1px 0 0 #000; }
+#rf-print .rf-tabela tbody td:first-child { border-left: 1px solid #000; }
 #rf-print .rf-tabela td {
-  border: 1px solid var(--rf-borda); text-align: center; vertical-align: middle;
+  border: 0; border-right: 1px solid #000; border-bottom: 1px solid #000; text-align: center; vertical-align: middle;
   padding: 1.2mm 1mm; height: 15.5mm; line-height: 1.2; overflow-wrap: normal; hyphens: none;
 }
 #rf-print .rf-tabela td.rf-c-nowrap { white-space: nowrap; }
@@ -3959,7 +3969,7 @@
 #rf-print .rf-foto--vazia i { position: absolute; left: 50%; bottom: -1.2mm; transform: translateX(-50%); }
 #rf-print .rf-fim { break-inside: avoid; page-break-inside: avoid; }
 #rf-print .rf-total {
-  margin-top: 10mm; background: var(--rf-claro); padding: 2.4mm 2.5mm; font-size: 12pt; font-weight: 700; color: #14214a;
+  margin-top: 10mm; background: var(--rf-claro); border: 1px solid #000; padding: 2.4mm 2.5mm; font-size: 12pt; font-weight: 700; color: #14214a;
 }
 #rf-print .rf-local { text-align: right; font-size: 12pt; margin: 5mm 3mm 0; }
 #rf-print .rf-ass { margin: 20mm auto 0; width: 82mm; text-align: center; font-size: 12pt; font-weight: 700; line-height: 1.5; }

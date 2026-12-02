@@ -2801,6 +2801,7 @@ async function gerarRelatorioFuncionariosA4() {
     }).join('');
 
     const html = `
+      <div class="rf-moldura" aria-hidden="true"></div>
       <div class="rf-folha">
         <header class="rf-cab">
           <img class="rf-brasao" src="img/brasao-sao-luis.png" alt="Brasão de São Luís">
@@ -2834,6 +2835,7 @@ async function gerarRelatorioFuncionariosA4() {
             <th>FUNÇÃO</th><th>LOTAÇÃO</th><th>ADMISSÃO</th><th>TURNO</th>
           </tr></thead>
           <tbody>${linhas}</tbody>
+          
         </table>
         <div class="rf-fim">
           <div class="rf-total">Total de servidores: ${todos.length.toLocaleString('pt-BR')}</div>
