@@ -7569,6 +7569,15 @@ async function renderExonerados() {
         </button>
         <button
           type="button"
+          class="btn-secondary"
+          style="padding:5px 8px;font-size:12px;margin:1px"
+          onclick="ferVerHistorico(${Number(f.funcionario_id)}, ${htmlEscape(JSON.stringify(f.nome || ''))})"
+          title="Férias que estavam previstas"
+        >
+          <i class="fa-solid fa-umbrella-beach"></i> Férias
+        </button>
+        <button
+          type="button"
           class="btn-primary"
           style="padding:5px 8px;font-size:12px;margin:1px"
           onclick="reativarExonerado(${Number(f.funcionario_id)})"
@@ -10735,7 +10744,7 @@ window.giapIgnorarRevisao = async function giapIgnorarRevisao(revisaoId) {
 const FERIAS_TIPOS = { regular: 'Regulamentar', premio: 'Licença-Prêmio', licenca: 'Licença', abono: 'Abono' };
 const FERIAS_TIPOS_REV = Object.fromEntries(Object.entries(FERIAS_TIPOS).map(([k, v]) => [v, k]));
 
-const _ferV2 = { view: 'tabela', page: 1, pageSize: 25, rows: [], bound: false, ano: new Date().getFullYear(), sort: { col: 'servidor', dir: 'asc' }, suppressFilter: false };
+const _ferV2 = { view: 'tabela', page: 1, pageSize: 25, rows: [], saidas: new Map(), bound: false, ano: new Date().getFullYear(), sort: { col: 'servidor', dir: 'asc' }, suppressFilter: false };
 window._ferKpiFiltro = '';
 
 const fmtDtFer = (s) => s ? new Date(String(s).slice(0, 10) + 'T00:00:00').toLocaleDateString('pt-BR') : '—';
@@ -10825,7 +10834,7 @@ async function obterResumoFeriasLicencas() {
 function ferStatusClass(st) {
   if (st === 'Em Gozo') return 'gozo';
   if (st === 'Pendente') return 'pendente';
-  if (st === 'Concluído' || st === 'Cancelado') return 'concluido';
+  if (st === 'Concluído' || st === 'Cancelado' || st === 'Prevista (não gozada)') return 'concluido';
   return 'programado';
 }
 
@@ -10834,6 +10843,7 @@ function ferStatusIcon(st) {
   if (st === 'Pendente') return 'fa-solid fa-circle-exclamation';
   if (st === 'Concluído') return 'fa-regular fa-circle-check';
   if (st === 'Cancelado') return 'fa-solid fa-ban';
+  if (st === 'Prevista (não gozada)') return 'fa-solid fa-user-minus';
   return 'fa-solid fa-calendar-day';
 }
 
@@ -11109,8 +11119,14 @@ async function ferCarregarDados() {
       .select('funcionario_id, nome, matricula, lotacao_nome, funcao, vinculo')
       .in('funcionario_id', ids);
     funcMap = Object.fromEntries((funcs || []).map((x) => [x.funcionario_id, x]));
-    const { data: extras } = await sb.from('funcionarios').select('id, matricula, foto_url, cargo').in('id', ids);
-    extraMap = Object.fromEntries((extras || []).map((x) => [x.id, x]));
+    let extras = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      let r = await sb.from('funcionarios').select('id, matricula, foto_url, cargo, ativo, data_exoneracao').in('id', chunk);
+      if (r.error) r = await sb.from('funcionarios').select('id, matricula, foto_url, cargo').in('id', chunk);
+      extras.push(...(r.data || []));
+    }
+    extraMap = Object.fromEntries(extras.map((x) => [x.id, x]));
 
     // Cargo: preferência do cadastro RH; senão cargo_origem da folha (última competência)
     for (const [fid, ex] of Object.entries(extraMap)) {
@@ -11131,7 +11147,12 @@ async function ferCarregarDados() {
     } catch (_) { /* tabela pode não existir */ }
   }
 
-  _ferV2.rows = ferCalcularParcelas(dados.map((r) => ferMapRow(r, funcMap, extraMap, cargoMap)));
+  // Exonerado/demitido não entra mais em Férias: as férias previstas ficam só no histórico dele
+  _ferV2.saidas = new Map(Object.values(extraMap)
+    .filter((x) => x.ativo === false)
+    .map((x) => [Number(x.id), x.data_exoneracao || null]));
+  const ativos = dados.filter((r) => !_ferV2.saidas.has(Number(r.funcionario_id)));
+  _ferV2.rows = ferCalcularParcelas(ativos.map((r) => ferMapRow(r, funcMap, extraMap, cargoMap)));
   return _ferV2.rows;
 }
 
@@ -11920,12 +11941,24 @@ window.ferVerHistorico = async function ferVerHistorico(funcionarioId, nome) {
     body.innerHTML = '<div class="empty-state">Nenhum registro de férias para este servidor</div>';
     return;
   }
-  body.innerHTML = `<div class="table-container"><table class="gov-table fer-v2-table">
+  let saida = _ferV2.saidas.has(Number(funcionarioId)) ? { data: _ferV2.saidas.get(Number(funcionarioId)) } : null;
+  if (!saida && !row) {
+    const { data: f } = await sb.from('funcionarios').select('ativo, data_exoneracao').eq('id', funcionarioId).maybeSingle();
+    if (f && f.ativo === false) saida = { data: f.data_exoneracao || null };
+  }
+  const avisoSaida = saida
+    ? `<div style="background:#fdecea;border:1px solid #f5c2c0;border-radius:6px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#a61b1b">
+        <i class="fa-solid fa-user-minus"></i> Servidor desligado${saida.data ? ` em ${fmtDtFer(saida.data)}` : ''} — não entra mais em Férias.
+        As férias que estavam previstas ficam registradas aqui como <strong>Prevista (não gozada)</strong>.</div>`
+    : '';
+  body.innerHTML = `${avisoSaida}<div class="table-container"><table class="gov-table fer-v2-table">
     <thead><tr>
       <th>Período Aquisitivo</th><th>Gozo</th><th>Pendente</th><th>Tipo</th><th>Situação</th><th>Documento</th><th>Observação</th>
     </tr></thead>
     <tbody>${rows.map((r) => {
-      const st = r.ativo === false ? 'Cancelado' : (r.status_ferias || ferCalcStatus(r));
+      let st = r.ativo === false ? 'Cancelado' : (r.status_ferias || ferCalcStatus(r));
+      // Desligado: o que não foi gozado nem cancelado fica como previsto, sem entrar em gozo
+      if (saida && st !== 'Concluído' && st !== 'Cancelado' && !(r.data_fim && saida.data && r.data_fim <= saida.data)) st = 'Prevista (não gozada)';
       const gozo = r.data_inicio && r.data_fim ? `${fmtDtFer(r.data_inicio)} a ${fmtDtFer(r.data_fim)}` : '—';
       return `<tr style="${r.ativo === false ? 'opacity:.65' : ''}">
         <td>${htmlEscape(r.periodo_aquisitivo || '—')}</td>
