@@ -7659,6 +7659,13 @@ async function renderExonerados() {
   }
 
   let lista = data || [];
+  const funcionarioIds = lista.map((f) => Number(f.funcionario_id)).filter(Number.isFinite);
+  const { data: eventosDiario } = funcionarioIds.length
+    ? await sb.from('diario_oficial_eventos')
+      .select('funcionario_id, edicao, acao, link')
+      .eq('acao', 'exoneracao')
+      .in('funcionario_id', funcionarioIds)
+    : { data: [] };
   window._exoneradosCache = lista;
   const termo = ($('exo-busca')?.value || '').trim().toLowerCase();
   const filtroTipo = ($('exo-filtro-tipo')?.value || '').trim();
@@ -7690,13 +7697,20 @@ async function renderExonerados() {
   const fmtDt = (s) => s ? new Date(s + 'T00:00:00').toLocaleDateString('pt-BR') : '—';
   tbody.innerHTML = lista.map((f) => {
     const tipo = f.tipo_saida || 'EXONERACAO';
+    const edicaoDiario = (f.motivo_saida || '').match(/di.rio oficial\s*[—-]\s*edi..o\s*(.+)$/i)?.[1]?.trim();
+    const eventoDiario = edicaoDiario
+      ? (eventosDiario || []).find((e) => Number(e.funcionario_id) === Number(f.funcionario_id) && e.edicao === edicaoDiario)
+      : null;
+    const motivo = eventoDiario?.link
+      ? '<a href="' + htmlEscape(eventoDiario.link) + '" target="_blank" rel="noopener" title="Abrir ato de exoneração">' + htmlEscape(f.motivo_saida || 'Diário Oficial') + '</a>'
+      : htmlEscape(f.motivo_saida || '—');
     return `
     <tr>
       <td style="font-family:monospace;font-size:12px">${htmlEscape(f.matricula || '—')}</td>
       <td style="font-weight:600">${htmlEscape(f.nome || '—')}</td>
       <td style="font-size:12px;font-weight:600">${htmlEscape(exoTipoLabel(tipo))}</td>
       <td style="font-weight:700;color:var(--gov-red)">${fmtDt(f.data_exoneracao)}</td>
-      <td style="font-size:12px;max-width:180px">${htmlEscape(f.motivo_saida || '—')}</td>
+      <td style="font-size:12px;max-width:180px">${motivo}</td>
       <td>${htmlEscape(f.funcao || '—')}</td>
       <td>${htmlEscape(f.lotacao_nome || '—')}</td>
       <td>${htmlEscape(f.vinculo || '—')}</td>
@@ -14220,7 +14234,7 @@ function diarioRenderTabela(lista) {
       <td data-label="Movimentação"><span class="badge ${tipo.classe}"><i class="${tipo.icon}"></i> ${tipo.label}</span></td>
       <td data-label="Servidor"><div class="diario-servidor-publicado"><strong>${htmlEscape(e.nome || 'Ver ato original')}</strong>${cadastro}</div></td>
       <td data-label="Cargo / simbologia">${cargo}</td>
-      <td data-label="Publicação">${fmtDataBr(e.data_ato)}<br><small class="diario-publicacao-meta">Edição ${htmlEscape(e.edicao || '—')} · <a href="${htmlEscape(e.link)}" target="_blank" rel="noopener">abrir ato</a></small></td>
+      <td data-label="Publicação">${fmtDataBr(e.data_publicacao)}<br><small class="diario-publicacao-meta">Edição ${htmlEscape(e.edicao || '—')} · <a href="${htmlEscape(e.link)}" target="_blank" rel="noopener">abrir ato</a></small></td>
       <td data-label="Situação">${status}${notaPareada}</td>
       <td data-label="Ações"><div class="diario-actions">${diarioAcoesHtml(e)}</div></td>
     </tr>`;
