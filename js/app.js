@@ -13981,6 +13981,37 @@ function diarioEhNomeacaoSemEfeito(evento) {
   return /tornar\s+sem\s+efeito.*nomea/i.test(diarioNormalizar(evento?.titulo));
 }
 
+function diarioObservacoesInconsistencia(evento, lista) {
+  const titulo = diarioNormalizar(evento?.titulo);
+  let acaoTitulo = null;
+  if (/tornar sem efeito.*nomea/.test(titulo)) acaoTitulo = 'exoneracao';
+  else if (/\bexoneracao\b/.test(titulo)) acaoTitulo = 'exoneracao';
+  else if (/\bpromocao\b/.test(titulo)) acaoTitulo = 'promocao';
+  else if (/\bnomeacao\b/.test(titulo)) acaoTitulo = 'nomeacao';
+
+  const rotulos = { nomeacao: 'nomeação', promocao: 'promoção', exoneracao: 'exoneração' };
+  const observacoes = [];
+  if (acaoTitulo && acaoTitulo !== evento?.acao && rotulos[evento?.acao]) {
+    observacoes.push('O título do ato indica ' + rotulos[acaoTitulo] +
+      ', mas o conteúdo indica ' + rotulos[evento.acao] + '. Confira o ato.');
+  }
+
+  const nome = diarioNormalizar(evento?.nome);
+  const cargo = diarioNormalizar(evento?.cargo);
+  if (nome && cargo && evento?.edicao) {
+    const chave = [nome, cargo, diarioNormalizar(evento.simbologia), evento.edicao,
+      evento.data_publicacao, evento.acao].join('|');
+    const repetidos = (lista || []).filter((item) =>
+      [diarioNormalizar(item.nome), diarioNormalizar(item.cargo),
+        diarioNormalizar(item.simbologia), item.edicao, item.data_publicacao, item.acao].join('|') === chave
+    ).length;
+    if (repetidos > 1) {
+      observacoes.push('Outra matéria nesta edição repete a pessoa, movimentação e cargo. Confira se há duplicidade.');
+    }
+  }
+  return observacoes;
+}
+
 function diarioTipoInfo(acao, titulo = '') {
   if (diarioEhNomeacaoSemEfeito({ titulo })) {
     return { label: 'Nomeação sem efeito', icon: 'fa-solid fa-ban', classe: 'badge-exoneracao' };
@@ -14217,6 +14248,9 @@ function diarioRenderTabela(lista) {
         : { label: 'Novo cargo', icon: 'fa-solid fa-right-left', classe: 'badge-movimentacao' })
       : diarioTipoInfo(e.acao, e.titulo);
     const dadosCargo = diarioSepararCargoSimbologia(e);
+    const observacoes = diarioObservacoesInconsistencia(e, lista)
+      .map((texto) => '<small class="diario-observacao">' + htmlEscape(texto) + '</small>')
+      .join('');
     const cadastro = e.funcionario_id
       ? `<div class="diario-servidor-match"><strong><i class="fa-solid fa-circle-check"></i> ${htmlEscape(e.funcionario_nome || e.nome || 'Servidor')}</strong><small>${htmlEscape(e.funcionario_matricula ? `Matrícula ${e.funcionario_matricula}` : 'Sem matrícula')}${e.funcionario_ativo === false ? ' · inativo' : ''}</small></div>`
       : `<div class="diario-sem-match"><span><i class="fa-solid fa-circle-exclamation"></i> Nome não localizado</span></div>`;
@@ -14231,7 +14265,7 @@ function diarioRenderTabela(lista) {
       : '';
     return `<tr class="${pareado ? 'diario-row-pareada' : ''}">
       <td data-label="Nº do ato"><span class="diario-ato-numero">${htmlEscape(diarioNumeroEdicao(e.edicao))}</span></td>
-      <td data-label="Movimentação"><span class="badge ${tipo.classe}"><i class="${tipo.icon}"></i> ${tipo.label}</span></td>
+      <td data-label="Movimentação"><span class="badge ${tipo.classe}"><i class="${tipo.icon}"></i> ${tipo.label}</span>${observacoes}</td>
       <td data-label="Servidor"><div class="diario-servidor-publicado"><strong>${htmlEscape(e.nome || 'Ver ato original')}</strong>${cadastro}</div></td>
       <td data-label="Cargo / simbologia">${cargo}</td>
       <td data-label="Publicação">${fmtDataBr(e.data_publicacao)}<br><small class="diario-publicacao-meta">Edição ${htmlEscape(e.edicao || '—')} · <a href="${htmlEscape(e.link)}" target="_blank" rel="noopener">abrir ato</a></small></td>
